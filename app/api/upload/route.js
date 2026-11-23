@@ -1,151 +1,166 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
-import { loadDocumentByExtension } from "@/utils/load-doc";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
-import { OpenAIEmbeddings } from "@langchain/openai";
-import { Pinecone } from "@pinecone-database/pinecone";
-import { PineconeStore } from "@langchain/pinecone";
-import { Document } from "@langchain/core/documents";
+import { aiConfig, embedTexts, isProviderLimit } from "@/lib/ai";
+import {
+  ACCEPTED_EXTENSIONS,
+  DEFAULT_PROJECT,
+  MAX_UPLOAD_BYTES,
+  PROJECT_COOKIE,
+  getExtension,
+  isValidProject,
+  normalizeProject,
+} from "@/lib/constants";
+import { ExtractionError, extractSections } from "@/lib/extract-text";
+import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
+import { createClient, getUser } from "@/lib/supabase/server";
+
+const MAX_CHUNKS = 2000;
+const INSERT_BATCH = 50;
+const MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
 
 export async function POST(req) {
+  if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
+
+  const supabase = await createClient();
+  const user = await getUser(supabase);
+  if (!user) return jsonError("Please sign in to upload files.", 401);
+
+  const limit = rateLimit(`upload:${user.id}`, { limit: 15, windowMs: 10 * 60_000 });
+  if (!limit.ok) return tooManyRequests(limit.retryAfter);
+
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return tooLarge();
+
+  let formData;
+  try {
+    formData = await req.formData();
+  } catch {
+    return jsonError("We couldn't read that upload. Please try again.", 400);
+  }
+
+  const file = formData.get("file");
+  if (!file || typeof file === "string") return jsonError("Please choose a file to upload.", 400);
+  if (file.size === 0) return jsonError("That file is empty.", 400);
+  if (file.size > MAX_UPLOAD_BYTES) return tooLarge();
+
+  const extension = getExtension(file.name);
+  if (!ACCEPTED_EXTENSIONS.includes(extension)) {
+    return jsonError("Upload a PDF, Word (.docx), PowerPoint (.pptx), text or Markdown file.", 415);
+  }
+
+  const rawProject = formData.get("project");
+  const project =
+    normalizeProject(typeof rawProject === "string" ? rawProject : "") || DEFAULT_PROJECT;
+  if (!isValidProject(project)) return jsonError("That project name isn't valid.", 400);
+
+  let ai;
+  try {
+    ai = aiConfig();
+  } catch (err) {
+    console.error("AI CONFIG ERROR:", err.message);
+    return jsonError("Document indexing isn't configured on the server yet.", 503);
+  }
+
+  const filename = cleanFilename(file.name);
+  let documentId = null;
+
+  try {
+    let sections;
     try {
-        const { userId } = await auth();
-        if (!userId) {
-            return NextResponse.json({
-                success: false,
-                message: "Please sign in to upload files"
-            }, { status: 401 });
-        }
-
-        const formData = await req.formData();
-        const file = formData.get("file");
-        let namespace = formData.get("namespace") || "default";
-
-        if (!file) {
-            return NextResponse.json(
-                { success: false, message: "Please select a file to upload" },
-                { status: 400 }
-            );
-        }
-
-        // SAVE FILE TEMP
-        const buffer = Buffer.from(await file.arrayBuffer());
-
-        const filePath = `/tmp/${Date.now()}-${file.name}`;
-        fs.writeFileSync(filePath, buffer);
-
-        
-        // DETECT EXT
-        const ext = path.extname(file.name).toLowerCase();
-
-        // LOAD & EXTRACT
-        const docs = await loadDocumentByExtension(filePath, ext);
-
-        if (!docs || docs.length === 0) {
-            fs.unlinkSync(filePath);
-            return NextResponse.json(
-                { success: false, message: "Unable to extract text from this file. Please try a different document." },
-                { status: 400 }
-            );
-        }
-
-        // console.log("DOCS :", docs);
-
-        // ADD METADATA 
-        const fileBase = file.name.replace(/\.[^/.]+$/, "");
-
-        const docsWithMeta = docs.map(doc => {
-            return new Document({
-                pageContent: doc.pageContent,
-                metadata: {
-                    ...doc.metadata,
-                    filename: fileBase,
-                }
-            });
-        });
-
-        // console.log("Meta data docs : ", docsWithMeta);
-
-
-        // CHUNKING
-        const splitter = new RecursiveCharacterTextSplitter({
-            chunkSize: 1000,
-            chunkOverlap: 200,
-        });
-
-        const splitDocs = await splitter.splitDocuments(docsWithMeta);
-
-        // console.log("SPLIT DOCS : ", splitDocs);
-
-        // EMBEDDINGS SETUP
-        const embeddings = new OpenAIEmbeddings({
-            apiKey: process.env.OPENAI_API_KEY,
-            model: "text-embedding-3-small",
-        });
-
-        // PINECONE INIT
-        const pc = new Pinecone({
-            apiKey: process.env.PINECONE_API_KEY,
-        });
-
-        const indexName = process.env.PINECONE_INDEX_NAME;
-        if (!indexName) throw new Error("Missing PINECONE_INDEX_NAME");
-
-        // ENSURE INDEX EXISTS
-        const allIndexes = await pc.listIndexes();
-        const exists = allIndexes.indexes?.some(i => i.name === indexName);
-
-        if (!exists) {
-            await pc.createIndex({
-                name: indexName,
-                dimension: 1536,
-                metric: "cosine",
-                spec: {
-                    serverless: { cloud: "aws", region: "us-east-1" },
-                },
-            });
-            // console.log("Created Pinecone index:", indexName);
-        }
-
-        const pineconeIndex = pc.Index(indexName);
-
-        // STORE IN PINECONE
-        await PineconeStore.fromDocuments(splitDocs, embeddings, {
-            pineconeIndex,
-            namespace,
-        });
-
-        // DELETE TEMP FILE
-        fs.unlinkSync(filePath);
-
-        const res = NextResponse.json({
-            success: true,
-            message: `Document uploaded successfully! Ready to chat.`,
-            namespace,
-            filename: fileBase,
-        });
-        // Persist namespace via cookie only (no Clerk metadata)
-        res.cookies.set("mindindex_ns", namespace, {
-            path: "/",
-            sameSite: "lax",
-            secure: process.env.NODE_ENV === "production",
-            httpOnly: false,
-            maxAge: 60 * 60 * 24 * 7,
-        });
-        return res;
-
+      sections = await extractSections(new Uint8Array(await file.arrayBuffer()), extension);
     } catch (err) {
-        console.error("UPLOAD ERROR:", err);
-
-        return NextResponse.json(
-            {
-                success: false,
-                message: "Something went wrong while processing your file. Please try again.",
-                error: err.message,
-            },
-            { status: 500 }
-        );
+      if (err instanceof ExtractionError) return jsonError(err.message, 422);
+      throw err;
     }
+    if (sections.length === 0) {
+      return jsonError(
+        "We couldn't find any text in this file. Scanned PDFs need to be run through OCR first.",
+        422
+      );
+    }
+
+    const splitter = new RecursiveCharacterTextSplitter({ chunkSize: 1000, chunkOverlap: 200 });
+    const chunks = [];
+    for (const section of sections) {
+      for (const text of await splitter.splitText(section.text)) {
+        chunks.push({ text, page: section.page ?? null, slide: section.slide ?? null });
+      }
+    }
+    if (chunks.length > MAX_CHUNKS) {
+      return jsonError(
+        "This file has more text than we can index at once. Try splitting it into smaller files.",
+        422
+      );
+    }
+
+    // Embed first so an OpenAI failure leaves nothing behind in the database.
+    const embeddings = await embedTexts(chunks.map((c) => c.text), { purpose: "document" });
+
+    // The document stays "processing" (hidden from search) until every passage is stored.
+    const { data: doc, error: docError } = await supabase
+      .from("documents")
+      .insert({
+        project,
+        filename,
+        extension: extension.slice(1),
+        size_bytes: file.size,
+        chunk_count: chunks.length,
+        embedding_model: ai.embeddingId,
+      })
+      .select("id")
+      .single();
+    if (docError) throw docError;
+    documentId = doc.id;
+
+    for (let i = 0; i < chunks.length; i += INSERT_BATCH) {
+      const rows = chunks.slice(i, i + INSERT_BATCH).map((chunk, j) => ({
+        document_id: documentId,
+        chunk_index: i + j,
+        content: chunk.text,
+        page: chunk.page,
+        slide: chunk.slide,
+        embedding: embeddings[i + j],
+      }));
+      const { error } = await supabase.from("chunks").insert(rows);
+      if (error) throw error;
+    }
+
+    const { error: readyError } = await supabase
+      .from("documents")
+      .update({ status: "ready" })
+      .eq("id", documentId);
+    if (readyError) throw readyError;
+
+    const res = NextResponse.json({
+      success: true,
+      message: `${filename} is indexed and ready for questions.`,
+      project,
+      filename,
+      chunks: chunks.length,
+    });
+    res.cookies.set(PROJECT_COOKIE, project, {
+      path: "/",
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24 * 30,
+    });
+    return res;
+  } catch (err) {
+    console.error("UPLOAD ERROR:", err);
+    if (documentId) {
+      // Deleting the document cascades to any passages already stored.
+      await supabase.from("documents").delete().eq("id", documentId);
+    }
+    if (isProviderLimit(err)) return jsonError("The AI provider's rate limit was reached. Wait a minute and try again, or upload a smaller file.", 429);
+    return jsonError("Something went wrong while indexing your file. Please try again.", 500);
+  }
+}
+
+function tooLarge() {
+  return jsonError(`Files can be up to ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`, 413);
+}
+
+function cleanFilename(name) {
+  const base = String(name).split(/[\\/]/).pop() ?? "";
+  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 160);
+  return cleaned || "document";
 }

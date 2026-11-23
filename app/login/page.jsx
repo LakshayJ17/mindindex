@@ -1,0 +1,23 @@
+import AuthForm from "@/components/auth/AuthForm";
+import AuthShell from "@/components/auth/AuthShell";
+import { safeRedirectPath } from "@/lib/constants";
+import { isGoogleEnabled } from "@/lib/supabase/server";
+
+export const metadata = { title: "Sign in" };
+
+const MODES = new Set(["signin", "signup", "reset"]);
+const ERRORS = new Set(["link", "google"]);
+
+export default async function LoginPage({ searchParams }) {
+  const [{ next, mode, error }, google] = await Promise.all([searchParams, isGoogleEnabled()]);
+  return (
+    <AuthShell>
+      <AuthForm
+        initialMode={MODES.has(mode) ? mode : "signin"}
+        next={safeRedirectPath(typeof next === "string" ? next : undefined)}
+        error={ERRORS.has(error) ? error : null}
+        google={google}
+      />
+    </AuthShell>
+  );
+}

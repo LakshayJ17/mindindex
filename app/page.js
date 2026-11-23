@@ -1,166 +1,270 @@
-'use client';
+import Link from "next/link";
+import {
+  ArrowRight,
+  Check,
+  FileSearch,
+  FolderClosed,
+  Lock,
+  MessageSquareQuote,
+  Minus,
+  Upload,
+} from "lucide-react";
+import HeroPreview from "@/components/landing/HeroPreview";
+import Logo from "@/components/Logo";
+import UserMenu from "@/components/UserMenu";
+import { buttonClass } from "@/components/ui";
+import { FORMAT_LABELS } from "@/lib/constants";
+import { getSession } from "@/lib/supabase/server";
 
-import Link from 'next/link';
-import { SignedIn, SignedOut, SignInButton, SignUpButton } from '@clerk/nextjs';
-import { Database, RefreshCcw, Search, ArrowRight } from 'lucide-react';
+const STEPS = [
+  {
+    icon: Upload,
+    title: "Upload",
+    body: "Drop in PDFs, Word documents, slide decks or plain text, and file them under a project.",
+  },
+  {
+    icon: FileSearch,
+    title: "Index",
+    body: "Each file is split into passages and embedded, so search works on meaning, not just matching keywords.",
+  },
+  {
+    icon: MessageSquareQuote,
+    title: "Ask",
+    body: "Ask in plain language. Every answer cites the passages it came from, so you can check the work.",
+  },
+];
 
-export default function Home() {
+const BEFORE = [
+  "Answers live across a dozen drives, decks and threads.",
+  "The same questions get asked and answered again every month.",
+  "Two people quote two different versions of the policy.",
+];
+
+const AFTER = [
+  "Ask one question across every file in a project.",
+  "Get an answer in seconds, with the passages that back it up.",
+  "Every claim points to a source, so stale versions get caught.",
+];
+
+function GetStarted({ signedIn, size = "lg" }) {
   return (
-    <div className="min-h-screen bg-neutral-900 text-white flex flex-col">
-      <header className="fixed top-0 left-0 right-0 z-50 border-b-4 border-white bg-neutral-800/95 backdrop-blur px-4 sm:px-6">
-        <div className="mx-auto max-w-7xl py-4 sm:py-5 flex items-center justify-between">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight uppercase select-none">
-            MindIndex
-          </h1>
-          <nav className="flex items-center gap-3 sm:gap-4">
-            <SignedOut>
-              <div className="flex gap-3 sm:gap-4">
-                <SignInButton mode="modal">
-                  <button className="px-5 sm:px-6 py-2 bg-white text-neutral-900 font-extrabold uppercase tracking-tight border-4 border-white shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] hover:translate-x-0.5 hover:translate-y-0.5 transition-transform text-xs sm:text-sm">
-                    Sign In
-                  </button>
-                </SignInButton>
-                <SignUpButton mode="modal">
-                  <button className="px-5 sm:px-6 py-2 bg-neutral-900 text-white font-extrabold uppercase tracking-tight border-4 border-white shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] hover:translate-x-0.5 hover:translate-y-0.5 transition-transform text-xs sm:text-sm">
-                    Sign Up
-                  </button>
-                </SignUpButton>
-              </div>
-            </SignedOut>
-            <SignedIn>
-              <div className="flex gap-3 sm:gap-4">
-                <Link
-                  href="/upload"
-                  className="px-5 sm:px-6 py-2 bg-white text-neutral-900 font-extrabold uppercase tracking-tight border-4 border-white shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] hover:translate-x-0.5 hover:translate-y-0.5 transition-transform text-xs sm:text-sm"
-                >
-                  Upload
-                </Link>
-                <Link
-                  href="/chat"
-                  className="px-5 sm:px-6 py-2 bg-neutral-900 text-white font-extrabold uppercase tracking-tight border-4 border-white shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] hover:translate-x-0.5 hover:translate-y-0.5 transition-transform text-xs sm:text-sm"
-                >
+    <Link href={signedIn ? "/upload" : "/login?mode=signup"} className={buttonClass({ size })}>
+      {signedIn ? "Open MindIndex" : "Get started"}
+      <ArrowRight className="size-4" aria-hidden="true" />
+    </Link>
+  );
+}
+
+export default async function Home() {
+  const { user } = await getSession();
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-bg/75 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
+          <Logo />
+          <nav aria-label="Primary" className="hidden sm:block">
+            <a href="#how-it-works" className="text-sm text-fg-muted transition-colors hover:text-fg">
+              How it works
+            </a>
+          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            {user ? (
+              <>
+                <Link href="/chat" className={buttonClass({ variant: "ghost", size: "sm" })}>
                   Chat
                 </Link>
-              </div>
-            </SignedIn>
-          </nav>
+                <Link href="/upload" className={buttonClass({ size: "sm" })}>
+                  Upload
+                </Link>
+                <div className="ml-1">
+                  <UserMenu email={user.email} />
+                </div>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className={buttonClass({ variant: "ghost", size: "sm" })}>
+                  Sign in
+                </Link>
+                <Link href="/login?mode=signup" className={buttonClass({ size: "sm" })}>
+                  Get started
+                </Link>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-
-      <section className="mx-auto w-full max-w-7xl px-4 sm:px-6 pt-28 sm:pt-32 min-h-screen flex items-center">
-        <div className="max-w-4xl">
-          <h2 className="text-4xl sm:text-6xl md:text-7xl font-extrabold uppercase leading-[1.05] tracking-tight mb-6 sm:mb-8">
-            Find Every<br />
-            <span className="text-slate-400">Document.</span><br />
-            Instantly.
-          </h2>
-          <p className="text-sm sm:text-lg md:text-xl font-medium text-slate-300 mb-8 sm:mb-10 max-w-2xl leading-relaxed">
-            Your team generates massive amounts of documents - finding the right file shouldn&apos;t be this hard.
-          </p>
-          <div className="flex flex-wrap gap-4 sm:gap-6">
-            <SignedOut>
-              <SignUpButton mode="modal">
-                <button className="px-7 sm:px-8 py-3 sm:py-4 bg-white text-neutral-900 text-sm sm:text-base font-extrabold uppercase tracking-tight border-4 border-white hover:translate-x-1 hover:translate-y-1 transition-transform shadow-[6px_6px_0px_0px_rgba(255,255,255,1)] hover:shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] flex items-center gap-2 whitespace-nowrap">
-                  <span>Get Started</span>
-                  <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-                </button>
-              </SignUpButton>
-            </SignedOut>
-            <SignedIn>
-              <Link
-                href="/upload"
-                className="px-7 sm:px-8 py-3 sm:py-4 bg-white text-neutral-900 text-sm sm:text-base font-extrabold uppercase tracking-tight border-4 border-white hover:translate-x-1 hover:translate-y-1 transition-transform shadow-[6px_6px_0px_0px_rgba(255,255,255,1)] hover:shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] flex items-center gap-2 whitespace-nowrap"
+      <main id="main" className="flex-1">
+        <section className="relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-grid [mask-image:radial-gradient(ellipse_70%_60%_at_30%_0%,black,transparent)]"
+          />
+          <div className="relative mx-auto grid max-w-6xl items-center gap-16 px-4 pb-20 pt-14 sm:px-6 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:pb-28 lg:pt-24">
+            <div>
+              <p className="eyebrow flex animate-reveal items-center gap-2">
+                <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                Document Q&amp;A for teams
+              </p>
+              <h1
+                className="mt-6 animate-reveal font-serif text-[clamp(2.9rem,7.2vw,5.4rem)] leading-[0.95] tracking-[-0.02em] text-balance"
+                style={{ animationDelay: "80ms" }}
               >
-                <span>Upload Files</span>
-                <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-              </Link>
-            </SignedIn>
-            <button className="px-7 sm:px-8 py-3 sm:py-4 bg-neutral-900 text-white text-sm sm:text-base font-extrabold uppercase tracking-tight border-4 border-white hover:bg-white hover:text-neutral-900 transition-colors shadow-[6px_6px_0px_0px_rgba(255,255,255,1)]">
-              Watch Demo
-            </button>
-          </div>
-        </div>
-      </section>
-
-
-      <section className="bg-neutral-800 border-y-4 border-white py-12 px-10">
-        <div className="w-full">
-          <div className="grid gap-8 sm:gap-12 md:grid-cols-2">
-            <div className="border-4 border-white p-6 sm:p-8 bg-red-500 shadow-[6px_6px_0px_0px_rgba(255,255,255,1)]">
-              <h3 className="text-2xl sm:text-3xl font-extrabold uppercase mb-3 sm:mb-4 text-neutral-900 tracking-tight">The Problem</h3>
-              <p className="text-sm sm:text-lg font-medium text-neutral-900 leading-relaxed">
-                Content becomes scattered. Time gets wasted. Messaging becomes inconsistent. Your team can&apos;t find what they need when they need it.
+                The answer is already <span className="highlight italic">in your docs.</span>
+              </h1>
+              <p
+                className="mt-7 max-w-[34rem] animate-reveal text-lg leading-relaxed text-fg-muted text-pretty"
+                style={{ animationDelay: "160ms" }}
+              >
+                MindIndex reads your PDFs, Word files and slide decks, then answers questions in plain language.
+                Every answer shows the exact passages it came from.
+              </p>
+              <div
+                className="mt-9 flex animate-reveal flex-wrap items-center gap-3"
+                style={{ animationDelay: "240ms" }}
+              >
+                <GetStarted signedIn={!!user} />
+                <a href="#how-it-works" className={buttonClass({ variant: "secondary", size: "lg" })}>
+                  See how it works
+                </a>
+              </div>
+              <p
+                className="mt-8 animate-reveal font-mono text-xs tracking-wide text-fg-subtle"
+                style={{ animationDelay: "320ms" }}
+              >
+                {FORMAT_LABELS.join(" · ")}
               </p>
             </div>
-            <div className="border-4 border-white p-6 sm:p-8 bg-green-400 shadow-[6px_6px_0px_0px_rgba(255,255,255,1)]">
-              <h3 className="text-2xl sm:text-3xl font-extrabold uppercase mb-3 sm:mb-4 text-neutral-900 tracking-tight">The Solution</h3>
-              <p className="text-sm sm:text-lg font-medium text-neutral-900 leading-relaxed">
-                MindIndex indexes all your documents, delivers lightning-fast search results, and helps your team find information instantly.
-              </p>
+
+            <HeroPreview className="animate-reveal" style={{ animationDelay: "360ms" }} />
+          </div>
+        </section>
+        <section aria-label="Why it matters" className="border-y border-line bg-bg-raised">
+          <div className="mx-auto grid max-w-6xl md:grid-cols-2">
+            <div className="px-4 py-12 sm:px-6 md:py-16 md:pr-12">
+              <p className="eyebrow">Without MindIndex</p>
+              <ul className="mt-6 space-y-4">
+                {BEFORE.map((line) => (
+                  <li key={line} className="flex gap-3 text-[15px] leading-relaxed text-fg-muted">
+                    <Minus className="mt-1 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="border-t border-line px-4 py-12 sm:px-6 md:border-l md:border-t-0 md:py-16 md:pl-12">
+              <p className="eyebrow text-accent!">With MindIndex</p>
+              <ul className="mt-6 space-y-4">
+                {AFTER.map((line) => (
+                  <li key={line} className="flex gap-3 text-[15px] leading-relaxed">
+                    <Check className="mt-1 size-4 shrink-0 text-accent" aria-hidden="true" />
+                    {line}
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+        <section id="how-it-works" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-20 sm:px-6 sm:py-28">
+          <div className="max-w-2xl">
+            <p className="eyebrow">How it works</p>
+            <h2 className="mt-4 font-serif text-4xl leading-[1.02] tracking-[-0.015em] sm:text-6xl">
+              Three steps, <em className="text-fg-muted">no setup.</em>
+            </h2>
+          </div>
+          <ol className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-3">
+            {STEPS.map(({ icon: Icon, title, body }, i) => (
+              <li key={title} className="flex flex-col bg-bg p-6 sm:p-8">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs text-fg-subtle">0{i + 1}</span>
+                  <Icon className="size-5 text-fg-muted" aria-hidden="true" />
+                </div>
+                <h3 className="mt-8 text-lg font-medium md:mt-12">{title}</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">{body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6 sm:pb-28">
+          <div className="max-w-2xl">
+            <p className="eyebrow">Built to be trusted</p>
+            <h2 className="mt-4 font-serif text-4xl leading-[1.02] tracking-[-0.015em] sm:text-6xl">
+              Answers you can <em className="text-fg-muted">check.</em>
+            </h2>
+          </div>
 
+          <div className="mt-14 grid gap-4 md:grid-cols-6">
+            <article className="flex flex-col justify-between gap-10 rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-4">
+              <div>
+                <h3 className="text-lg font-medium">Grounded, not guessed</h3>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-fg-muted">
+                  Answers come only from your documents. When the answer isn&apos;t there, MindIndex says so instead
+                  of making something up.
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-bg p-4 text-sm leading-relaxed text-fg-muted">
+                <span className="text-fg">Is there a discount for nonprofits?</span>
+                <span className="mt-2 block">
+                  I couldn&apos;t find anything about nonprofit pricing in{" "}
+                  <span className="font-mono text-xs text-fg">customer-support</span>. Try rephrasing, or upload
+                  a document that covers it.
+                </span>
+              </div>
+            </article>
 
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 py-14 sm:py-20">
-        <h2 className="text-3xl sm:text-5xl font-extrabold uppercase mb-10 sm:mb-16 tracking-tight">Features</h2>
-        <div className="grid gap-6 sm:gap-8 sm:grid-cols-2 md:grid-cols-3">
-          {[
-            { title: 'Smart Indexing', desc: 'Automatically processes PDFs, DOCX, PPTX, and more', icon: <Database size={36} /> },
-            { title: 'Lightning Search', desc: 'Find any document in milliseconds with AI-powered search', icon: <Search size={36} /> },
-            { title: 'Team Sync', desc: 'Everyone has access to the same source of truth', icon: <RefreshCcw size={36} /> },
-          ].map((feature, i) => (
-            <div
-              key={i}
-              className="border-4 border-white p-6 sm:p-8 bg-neutral-800 hover:translate-x-1 hover:translate-y-1 transition-transform shadow-[6px_6px_0px_0px_rgba(255,255,255,1)] hover:shadow-[3px_3px_0px_0px_rgba(255,255,255,1)]"
-            >
-              <div className="mb-3 sm:mb-4">{feature.icon}</div>
-              <h3 className="text-xl sm:text-2xl font-extrabold uppercase mb-2 sm:mb-3 tracking-tight">
-                {feature.title}
-              </h3>
-              <p className="text-sm sm:text-base font-medium text-slate-300 leading-relaxed">{feature.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+            <article className="rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
+              <Lock className="size-5 text-fg-muted" aria-hidden="true" />
+              <h3 className="mt-10 text-lg font-medium">Private to your account</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
+                Your projects are scoped to you. Nobody else can search or change them.
+              </p>
+            </article>
 
+            <article className="rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
+              <FolderClosed className="size-5 text-fg-muted" aria-hidden="true" />
+              <h3 className="mt-10 text-lg font-medium">Projects keep context clean</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
+                Group files by team, client or launch. Each chat searches one project at a time.
+              </p>
+            </article>
 
-      <section className="bg-white text-neutral-900 border-t-4 border-white py-14 sm:py-20">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 text-center">
-          <h2 className="text-4xl sm:text-6xl md:text-7xl font-extrabold uppercase mb-6 sm:mb-8 tracking-tight">
-            Stop Searching.<br />Start Finding.
-          </h2>
-          <p className="text-sm sm:text-lg font-medium mb-8 sm:mb-12 max-w-2xl mx-auto leading-relaxed">
-            Join teams that have transformed their document workflow with MindIndex.
-          </p>
-          <SignedOut>
-            <SignUpButton mode="modal">
-              <button className="px-8 sm:px-12 py-4 sm:py-6 bg-neutral-900 text-white text-base sm:text-2xl font-extrabold uppercase tracking-tight border-4 border-neutral-900 hover:translate-x-1 hover:translate-y-1 transition-transform shadow-[10px_10px_0px_0px_rgba(23,23,23,1)] hover:shadow-[5px_5px_0px_0px_rgba(23,23,23,1)] inline-flex items-center gap-3 whitespace-nowrap">
-                <span>Start Free Trial</span>
-                <ArrowRight className="w-6 h-6" aria-hidden="true" />
-              </button>
-            </SignUpButton>
-          </SignedOut>
-          <SignedIn>
-            <Link
-              href="/upload"
-              className="inline-flex items-center gap-3 px-8 sm:px-12 py-4 sm:py-6 bg-neutral-900 text-white text-base sm:text-2xl font-extrabold uppercase tracking-tight border-4 border-neutral-900 hover:translate-x-1 hover:translate-y-1 transition-transform shadow-[10px_10px_0px_0px_rgba(23,23,23,1)] hover:shadow-[5px_5px_0px_0px_rgba(23,23,23,1)] whitespace-nowrap"
-            >
-              <span>Upload Your First Doc</span>
-              <ArrowRight className="w-6 h-6" aria-hidden="true" />
-            </Link>
-          </SignedIn>
-        </div>
-      </section>
+            <article className="flex flex-col justify-between gap-10 rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-4">
+              <div>
+                <h3 className="text-lg font-medium">Reads the formats you already use</h3>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-fg-muted">
+                  Citations point to the page or slide, so you can jump straight to the original.
+                </p>
+              </div>
+              <ul className="flex flex-wrap gap-2" aria-label="Supported formats">
+                {FORMAT_LABELS.map((format) => (
+                  <li
+                    key={format}
+                    className="rounded-lg border border-line bg-bg px-3 py-1.5 font-mono text-xs text-fg-muted"
+                  >
+                    .{format.toLowerCase()}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          </div>
+        </section>
+        <section className="border-t border-line">
+          <div className="mx-auto flex max-w-6xl flex-col items-start gap-10 px-4 py-20 sm:px-6 sm:py-28 md:flex-row md:items-end md:justify-between">
+            <h2 className="font-serif text-5xl leading-[0.95] tracking-[-0.02em] sm:text-7xl">
+              Stop searching.
+              <br />
+              <em className="text-fg-muted">Start finding.</em>
+            </h2>
+            <GetStarted signedIn={!!user} />
+          </div>
+        </section>
+      </main>
 
-
-      <footer className="border-t-4 border-white bg-neutral-800 py-8 sm:py-12 mt-auto">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 text-center">
-          <p className="text-sm sm:text-lg font-extrabold uppercase tracking-tight text-slate-300">
-            © 2025 MindIndex. Built for teams that move fast.
-          </p>
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-fg-subtle sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <Logo />
+          <p>© {new Date().getFullYear()} MindIndex</p>
         </div>
       </footer>
     </div>

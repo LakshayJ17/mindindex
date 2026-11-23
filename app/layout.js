@@ -1,8 +1,5 @@
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
-import {
-  ClerkProvider,
-} from '@clerk/nextjs'
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,26 +11,35 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const instrumentSerif = Instrument_Serif({
+  variable: "--font-instrument-serif",
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+});
+
 export const metadata = {
-  title: "MindIndex",
-  description: "Your team's go to mind",
+  title: {
+    default: "MindIndex",
+    template: "%s · MindIndex",
+  },
+  description:
+    "Upload PDFs, Word documents and slide decks, then ask questions in plain language. Every answer cites the passages it came from.",
+};
+
+export const viewport = {
+  themeColor: "#0b0b0a",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({ children }) {
   return (
-    <ClerkProvider>
-      <html lang="en">
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-        </head>
-        <body
-          className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen flex flex-col bg-neutral-900 text-white`}
-        >
-          <main className="flex-1 w-full">
-            {children}
-          </main>
-        </body>
-      </html>
-    </ClerkProvider>
+    <html lang="en">
+      <body
+        className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} min-h-dvh bg-bg font-sans text-fg antialiased`}
+      >
+        {children}
+      </body>
+    </html>
   );
 }
