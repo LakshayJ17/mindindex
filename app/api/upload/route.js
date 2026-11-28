@@ -18,6 +18,9 @@ import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http"
 import { createClient, getUser } from "@/lib/supabase/server";
 import { getMembership } from "@/lib/workspaces";
 
+// Embedding a large file on a rate-limited plan can take a few minutes.
+export const maxDuration = 300;
+
 const MAX_CHUNKS = 2000;
 const INSERT_BATCH = 50;
 const MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
@@ -179,7 +182,14 @@ export async function POST(req) {
       // Deleting the document cascades to any passages already stored.
       await supabase.from("documents").delete().eq("id", documentId);
     }
-    if (isProviderLimit(err)) return jsonError("The AI provider's rate limit was reached. Wait a minute and try again, or upload a smaller file.", 429);
+    if (isProviderLimit(err)) {
+      return jsonError(
+        err.daily
+          ? "The AI provider's daily limit is used up, so this file couldn't be indexed. Try again tomorrow, or raise the limit by turning on billing for your AI key."
+          : "The AI provider is busy right now. Wait a minute and try again, or upload a smaller file.",
+        429
+      );
+    }
     return jsonError("Something went wrong while indexing your file. Please try again.", 500);
   }
 }

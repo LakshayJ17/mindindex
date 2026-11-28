@@ -23,8 +23,10 @@ const SNIPPET_CHARS = 600;
 const MAX_SAVED_CHARS = 12_000;
 const LINKS_PER_SOURCE = 5;
 const URL_IN_TEXT = /https?:\/\/[^\s<>()[\]{}"'`]+/gi;
-const PROVIDER_LIMIT =
-  "The AI provider's rate limit was reached. Wait a minute and try again.";
+const PROVIDER_LIMIT = "The AI provider is busy right now. Wait a minute and try again.";
+const PROVIDER_DAILY_LIMIT =
+  "The AI provider's daily limit is used up. Try again tomorrow, or turn on billing for your AI key.";
+const limitMessage = (err) => (err?.daily ? PROVIDER_DAILY_LIMIT : PROVIDER_LIMIT);
 
 const NOT_FOUND =
   "I couldn't find anything about that in this project's documents. Try rephrasing, or upload a document that covers it.";
@@ -152,7 +154,7 @@ export async function POST(req) {
     matches = data ?? [];
   } catch (err) {
     console.error("CHAT RETRIEVAL ERROR:", err);
-    if (isProviderLimit(err)) return jsonError(PROVIDER_LIMIT, 429);
+    if (isProviderLimit(err)) return jsonError(limitMessage(err), 429);
     return jsonError("We couldn't search your documents right now. Please try again.", 500);
   }
 
@@ -206,7 +208,7 @@ export async function POST(req) {
           console.error("CHAT COMPLETION ERROR:", err);
           send({
             type: "error",
-            message: isProviderLimit(err) ? PROVIDER_LIMIT : "The answer was interrupted. Please try again.",
+            message: isProviderLimit(err) ? limitMessage(err) : "The answer was interrupted. Please try again.",
           });
         }
       }
