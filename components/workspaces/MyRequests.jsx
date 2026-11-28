@@ -5,7 +5,7 @@ import { Clock, Loader2, X } from "lucide-react";
 import { cancelJoinRequest } from "@/lib/actions/workspaces";
 import FormStatus from "@/components/workspaces/FormStatus";
 import { ROLE_LABELS } from "@/lib/constants";
-import { formatDate } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
 
 function PendingRequest({ request }) {
   const [state, formAction, pending] = useActionState(cancelJoinRequest, {});
@@ -16,9 +16,7 @@ function PendingRequest({ request }) {
         <p className="truncate text-sm font-medium">{request.workspaceName}</p>
         <p className="text-xs text-fg-subtle">
           Waiting for an admin · asked to join as {ROLE_LABELS[request.role].toLowerCase()} on{" "}
-          <time dateTime={request.createdAt} suppressHydrationWarning>
-            {formatDate(request.createdAt)}
-          </time>
+          <LocalTime iso={request.createdAt} format="date" />
         </p>
       </div>
       <form action={formAction}>

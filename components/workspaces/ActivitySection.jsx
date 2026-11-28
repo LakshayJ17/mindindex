@@ -1,5 +1,5 @@
 import { ROLE_LABELS } from "@/lib/constants";
-import { formatDateTime } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
 
 const role = (value) => (ROLE_LABELS[value] ?? value ?? "").toLowerCase();
 
@@ -53,9 +53,7 @@ function Entries({ label, entries }) {
                 <span className="font-medium">{entry.actor || "Someone"}</span>{" "}
                 <span className="text-fg-muted">{describe(entry)}</span>
               </span>
-              <time dateTime={entry.createdAt} className="font-mono text-[11px] text-fg-subtle" suppressHydrationWarning>
-                {formatDateTime(entry.createdAt)}
-              </time>
+              <LocalTime iso={entry.createdAt} className="font-mono text-[11px] text-fg-subtle" />
             </li>
           ))}
         </ol>

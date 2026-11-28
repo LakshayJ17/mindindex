@@ -6,7 +6,7 @@ import { createInvite, revokeInvite } from "@/lib/actions/workspaces";
 import FormStatus, { selectClass } from "@/components/workspaces/FormStatus";
 import { buttonClass, cx } from "@/components/ui";
 import { INVITE_DAYS, INVITE_USES, ROLE_LABELS } from "@/lib/constants";
-import { formatRelative } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
 
 function CopyButton({ value }) {
   const [copied, setCopied] = useState(false);
@@ -135,13 +135,17 @@ function CreateInvite({ workspaceId }) {
 
 function InviteRow({ workspaceId, invite, creator }) {
   const [state, formAction, pending] = useActionState(revokeInvite, {});
-  const status = invite.revoked
-    ? "Revoked"
-    : invite.useCount >= invite.maxUses
-      ? "Used up"
-      : invite.active
-        ? `Expires ${formatRelative(invite.expiresAt)}`
-        : "Expired";
+  const status = invite.revoked ? (
+    "Revoked"
+  ) : invite.useCount >= invite.maxUses ? (
+    "Used up"
+  ) : invite.active ? (
+    <>
+      Expires <LocalTime iso={invite.expiresAt} format="relative" />
+    </>
+  ) : (
+    "Expired"
+  );
 
   return (
     <li className="py-3">
@@ -153,7 +157,7 @@ function InviteRow({ workspaceId, invite, creator }) {
               {invite.useCount}/{invite.maxUses} used
             </span>
           </p>
-          <p className="text-xs text-fg-subtle" suppressHydrationWarning>
+          <p className="text-xs text-fg-subtle">
             {status} · {invite.requiresApproval ? "needs approval" : "no approval"} · by {creator}
           </p>
         </div>

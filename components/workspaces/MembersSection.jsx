@@ -6,7 +6,7 @@ import { changeRole, removeMember, transferOwnership } from "@/lib/actions/works
 import FormStatus, { selectClass } from "@/components/workspaces/FormStatus";
 import { cx } from "@/components/ui";
 import { ROLE_LABELS } from "@/lib/constants";
-import { formatDate } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
 
 // Mirrors the rules in set_member_role and remove_member, which enforce them.
 function permissions(myRole, myId, member) {
@@ -41,9 +41,7 @@ function MemberRow({ workspaceId, myRole, myId, member }) {
           </p>
           <p className="text-xs text-fg-subtle">
             Joined{" "}
-            <time dateTime={member.joinedAt} suppressHydrationWarning>
-              {formatDate(member.joinedAt)}
-            </time>
+            <LocalTime iso={member.joinedAt} format="date" />
           </p>
         </div>
 

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/Toaster";
 import { AlertCircle, ArrowRight, CheckCircle2, FolderClosed, Loader2, Upload, X } from "lucide-react";
 import FileBadge from "@/components/FileBadge";
 import { buttonClass, cx } from "@/components/ui";
@@ -44,6 +45,7 @@ function postWithProgress(url, body, onProgress) {
 
 export default function UploadForm({ workspaceId, projects }) {
   const router = useRouter();
+  const toast = useToast();
   const inputRef = useRef(null);
   const [project, setProject] = useState(projects[0] ?? "");
   const [file, setFile] = useState(null);
@@ -107,13 +109,25 @@ export default function UploadForm({ workspaceId, projects }) {
         setResult({ ok: true, ...data });
         clearFile();
         router.refresh();
+        toast({
+          title: `${data.filename} is ready`,
+          description: `Indexed ${pluralize(data.chunks, "passage")} in ${data.project}.`,
+          action: {
+            href: `/w/${workspaceId}/chat?project=${encodeURIComponent(data.project)}`,
+            label: "Ask about it",
+          },
+        });
       } else {
+        const message = data?.message || errorForStatus(status);
         setPhase("error");
-        setResult({ ok: false, message: data?.message || errorForStatus(status) });
+        setResult({ ok: false, message });
+        toast({ tone: "error", title: "Upload didn't finish", description: message });
       }
     } catch {
+      const message = "Upload failed. Check your connection and try again.";
       setPhase("error");
-      setResult({ ok: false, message: "Upload failed. Check your connection and try again." });
+      setResult({ ok: false, message });
+      toast({ tone: "error", title: "Upload didn't finish", description: message });
     }
   }
 

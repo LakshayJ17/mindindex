@@ -5,13 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowUpRight, FolderClosed, Library as LibraryIcon, Trash2 } from "lucide-react";
 import FileBadge from "@/components/FileBadge";
+import { useToast } from "@/components/Toaster";
 import { cx } from "@/components/ui";
-import { formatBytes, formatDate, pluralize } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
+import { formatBytes, pluralize } from "@/lib/format";
 
 // Uploaders can remove their own documents while they're members; admins can
 // remove any. The database enforces the same rule, this only hides buttons.
 export default function Library({ workspaceId, userId, canUpload, isAdmin, uploaders, projects, loadError }) {
   const router = useRouter();
+  const toast = useToast();
   const [removing, setRemoving] = useState(() => new Set());
   const [confirmId, setConfirmId] = useState(null);
   const [error, setError] = useState("");
@@ -27,8 +30,11 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.message);
       router.refresh();
+      toast({ title: `Removed ${doc.filename}`, description: "Its passages are no longer searchable." });
     } catch (err) {
-      setError(err.message || `Couldn't remove ${doc.filename}. Please try again.`);
+      const message = err.message || `Couldn't remove ${doc.filename}. Please try again.`;
+      setError(message);
+      toast({ tone: "error", title: "Couldn't remove the file", description: message });
       setRemoving((set) => {
         const next = new Set(set);
         next.delete(doc.id);
@@ -118,9 +124,7 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
                             </span>
                           )}{" "}
                           ·{" "}
-                          <time dateTime={doc.createdAt} suppressHydrationWarning>
-                            {formatDate(doc.createdAt)}
-                          </time>
+                          <LocalTime iso={doc.createdAt} format="date" />
                         </p>
                         <p className="truncate text-[11px] text-fg-subtle" title={uploader}>
                           Added by {uploader}

@@ -5,7 +5,7 @@ import { Check, Loader2, X } from "lucide-react";
 import { decideRequest } from "@/lib/actions/workspaces";
 import FormStatus, { selectClass } from "@/components/workspaces/FormStatus";
 import { ROLE_LABELS } from "@/lib/constants";
-import { formatRelative } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
 
 function RequestRow({ workspaceId, request, source }) {
   const [state, formAction, pending] = useActionState(decideRequest, {});
@@ -20,8 +20,8 @@ function RequestRow({ workspaceId, request, source }) {
           <p className="truncate text-sm" title={request.email}>
             {request.email || "Unknown"}
           </p>
-          <p className="text-xs text-fg-subtle" suppressHydrationWarning>
-            Asked {formatRelative(request.createdAt)} · {source}
+          <p className="text-xs text-fg-subtle">
+            Asked <LocalTime iso={request.createdAt} format="relative" /> · {source}
           </p>
         </div>
         <label htmlFor={`approve-role-${request.id}`} className="sr-only">
