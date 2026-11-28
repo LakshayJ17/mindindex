@@ -65,6 +65,7 @@ function RequestRow({ workspaceId, request, source }) {
 
 // Shows which invite each request came from, so a leaked link stands out.
 function describeSource(request, invites, emails) {
+  if (request.source === "rejoin") return "used to be a member and wants back in";
   const invite = invites.find((i) => i.id === request.inviteId);
   if (!invite) return "through an invite";
   const creator = emails[invite.createdBy] ?? "a former member";

@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { ArrowUpRight, Link2, Users } from "lucide-react";
 import CreateWorkspaceForm from "@/components/workspaces/CreateWorkspaceForm";
+import FormerWorkspaces from "@/components/workspaces/FormerWorkspaces";
 import MyRequests from "@/components/workspaces/MyRequests";
 import { ROLE_LABELS } from "@/lib/constants";
 import { getSession } from "@/lib/supabase/server";
-import { getMyJoinRequests, getMyWorkspaces } from "@/lib/workspaces";
+import { getMyDepartures, getMyJoinRequests, getMyWorkspaces } from "@/lib/workspaces";
 
 export const metadata = { title: "Workspaces" };
 
@@ -13,11 +14,13 @@ export default async function WorkspacesPage() {
 
   let workspaces = [];
   let requests = [];
+  let departures = [];
   let loadError = false;
   try {
-    [workspaces, requests] = await Promise.all([
+    [workspaces, requests, departures] = await Promise.all([
       getMyWorkspaces(supabase, user.id),
       getMyJoinRequests(supabase, user.id),
+      getMyDepartures(supabase),
     ]);
   } catch (err) {
     console.error("WORKSPACES LOAD ERROR:", err);
@@ -70,7 +73,9 @@ export default async function WorkspacesPage() {
         </ul>
       )}
 
-      <MyRequests requests={requests} />
+      {/* Rejoin requests show on their former workspace's card instead. */}
+      <MyRequests requests={requests.filter((r) => r.source !== "rejoin")} />
+      <FormerWorkspaces departures={departures} />
 
       <div className="mt-12 grid gap-4 lg:grid-cols-2">
         <section

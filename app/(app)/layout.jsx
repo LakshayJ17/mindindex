@@ -11,10 +11,15 @@ export default async function AppLayout({ children }) {
 
   let workspaces = [];
   try {
-    workspaces = await getMyWorkspaces(supabase, user.id);
-    const adminIds = workspaces.filter((w) => roleAtLeast(w.role, "admin")).map((w) => w.id);
-    const pending = await getPendingCounts(supabase, adminIds);
-    workspaces = workspaces.map((w) => ({ ...w, pending: pending[w.id] ?? 0 }));
+    // Both at once: each is a round trip to the database.
+    const [mine, pending] = await Promise.all([
+      getMyWorkspaces(supabase, user.id),
+      getPendingCounts(supabase, user.id),
+    ]);
+    workspaces = mine.map((w) => ({
+      ...w,
+      pending: roleAtLeast(w.role, "admin") ? (pending[w.id] ?? 0) : 0,
+    }));
   } catch (err) {
     console.error("WORKSPACE LIST ERROR:", err);
   }

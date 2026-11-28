@@ -10,7 +10,7 @@ export default function DangerZone({ workspace }) {
   const [typed, setTyped] = useState("");
 
   return (
-    <section aria-labelledby="danger-heading" className="rounded-2xl border border-danger/25 p-5">
+    <section id="danger" aria-labelledby="danger-heading" className="scroll-mt-24 rounded-2xl border border-danger/25 p-5">
       <h2 id="danger-heading" className="text-sm font-medium text-danger">
         Delete workspace
       </h2>

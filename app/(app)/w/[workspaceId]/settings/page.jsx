@@ -36,7 +36,7 @@ export default async function SettingsPage({ params }) {
       </div>
 
       <div className="mt-10 space-y-12">
-        <GeneralSection workspace={workspace} />
+        <GeneralSection workspace={workspace} members={members} myId={user.id} />
         {isAdmin && (
           <RequestsSection workspace={workspace} requests={requests} invites={invites} emails={emails} />
         )}

@@ -15,7 +15,7 @@ function describe({ action, target, details }) {
     case "invite.revoked":
       return "revoked an invite";
     case "request.created":
-      return `asked to join as ${role(details.role)}`;
+      return details.rejoin ? `asked to rejoin as ${role(details.role)}` : `asked to join as ${role(details.role)}`;
     case "request.approved":
       return `approved ${target} as ${role(details.role)}`;
     case "request.rejected":
@@ -29,7 +29,7 @@ function describe({ action, target, details }) {
     case "member.left":
       return "left the workspace";
     case "ownership.transferred":
-      return `made ${target} the owner`;
+      return details.on_leave ? `handed ownership to ${target} and left` : `made ${target} the owner`;
     case "document.uploaded":
       return `uploaded ${target} to ${details.project}`;
     case "document.deleted":

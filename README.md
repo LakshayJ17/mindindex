@@ -31,8 +31,8 @@ cp .env.example .env.local   # then fill in the values
 
 **2. Create the database schema**
 
-Open your Supabase project's **SQL Editor**, paste in
-`supabase/migrations/20261123000000_init.sql` and run it. If you use the Supabase CLI, run
+Open your Supabase project's **SQL Editor** and run each file in `supabase/migrations`, oldest first:
+`20261123000000_init.sql`, then `20261128000000_rejoin_and_owner_leave.sql`. If you use the Supabase CLI, run
 `supabase link` and then `supabase db push` instead.
 
 The migration grants table access itself, so it works on projects created after Supabase stopped
@@ -41,7 +41,11 @@ exposing new tables to the API automatically.
 If the project already has an older MindIndex schema, remove it first. This deletes those tables' data:
 
 ```sql
-drop function if exists public.match_chunks;
+drop function if exists public.match_chunks, public.create_workspace, public.rename_workspace,
+  public.create_invite, public.revoke_invite, public.get_invite, public.redeem_invite,
+  public.cancel_join_request, public.decide_join_request, public.set_member_role, public.remove_member,
+  public.leave_workspace, public.transfer_ownership, public.delete_workspace, public.finish_document,
+  public.my_departures, public.request_rejoin;
 drop table if exists public.chunks, public.messages, public.documents, public.audit_log,
   public.join_requests, public.workspace_invites, public.workspace_members, public.workspaces cascade;
 drop schema if exists private cascade;
@@ -134,8 +138,10 @@ providers, upload your documents again. The library marks the ones that need it.
   admin approves every request; you can turn that off for an invite. Links are shown once: the
   database stores only a SHA-256 hash of the token. While someone signs in, the token waits in a
   one-hour cookie rather than in the URL, so it doesn't end up in emails or logs.
-- **Leaving is final without approval.** Anyone who leaves or is removed needs an admin's approval to
-  come back, even through an invite that normally skips it. When someone is removed, leaves or stops
+- **Leaving keeps a record.** People who leave still see the workspace's name and when they left, and
+  can ask to rejoin; an owner or admin must approve. People who were removed see when, but need a new
+  invite. Either way, coming back always needs approval, even through an invite that normally skips
+  it. An owner leaves by naming the next owner, or deletes the workspace instead. When someone is removed, leaves or stops
   being an admin, the invites they created are revoked and requests made through them are cancelled.
   Revoking an invite also cancels its pending requests.
 - **Activity** (admins only) records invites, requests, role changes, removals, ownership transfers,
