@@ -1,15 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { aiConfig, embedTexts, isProviderLimit, streamChat } from "@/lib/ai";
-import { DEFAULT_PROJECT, MAX_QUERY_CHARS, isValidProject, normalizeProject } from "@/lib/constants";
+import {
+  DEFAULT_PROJECT,
+  MAX_QUERY_CHARS,
+  cleanText,
+  isUuid,
+  isValidProject,
+  normalizeProject,
+} from "@/lib/constants";
 import { clearHistory, getHistory, saveExchange } from "@/lib/data";
 import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
 import { createClient, getUser } from "@/lib/supabase/server";
+import { getMembership } from "@/lib/workspaces";
 
 const TOP_K = 6;
 const HISTORY_TURNS = 6;
+// Bounds what earlier messages can add to each request, however long they are.
+const HISTORY_MESSAGE_CHARS = 4000;
+const HISTORY_TOTAL_CHARS = 12_000;
 const SNIPPET_CHARS = 600;
-const MAX_SAVED_CHARS = 20_000;
+const MAX_SAVED_CHARS = 12_000;
+const LINKS_PER_SOURCE = 5;
+const URL_IN_TEXT = /https?:\/\/[^\s<>()[\]{}"'`]+/gi;
 const PROVIDER_LIMIT =
   "The AI provider's rate limit was reached. Wait a minute and try again.";
 
@@ -37,6 +50,46 @@ function userPrompt(tag, query, matches) {
   return `<${tag}>\n${passages}\n</${tag}>\n\nQuestion: ${query}`;
 }
 
+// URLs that appear in a passage. Answers may only link to these (see Markdown.jsx).
+function linksIn(text) {
+  const links = new Set();
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    try {
+      const url = new URL(match[0].replace(/[.,;:!?]+$/, ""));
+      if ((url.protocol === "http:" || url.protocol === "https:") && url.href.length <= 300) links.add(url.href);
+    } catch {
+      // Not a URL.
+    }
+    if (links.size >= LINKS_PER_SOURCE) break;
+  }
+  return [...links];
+}
+
+function trimHistory(messages) {
+  const kept = [];
+  let total = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const content = messages[i].content.slice(0, HISTORY_MESSAGE_CHARS);
+    if (total + content.length > HISTORY_TOTAL_CHARS) break;
+    total += content.length;
+    kept.unshift({ role: messages[i].role, content });
+  }
+  return kept;
+}
+
+// Resolves the workspace and checks the caller belongs to it. Row level
+// security enforces the same thing on every query below.
+async function workspaceFor(supabase, userId, value) {
+  if (!isUuid(value)) return { error: jsonError("Choose a workspace first.", 400) };
+  try {
+    const membership = await getMembership(supabase, userId, value);
+    return membership ? { workspace: membership } : { error: jsonError("Workspace not found.", 404) };
+  } catch (err) {
+    console.error("CHAT MEMBERSHIP ERROR:", err);
+    return { error: jsonError("Something went wrong. Please try again.", 500) };
+  }
+}
+
 function projectFrom(value) {
   const project = normalizeProject(typeof value === "string" ? value : "") || DEFAULT_PROJECT;
   return isValidProject(project) ? project : null;
@@ -59,7 +112,7 @@ export async function POST(req) {
     return jsonError("Invalid request.", 400);
   }
 
-  const query = typeof body?.query === "string" ? body.query.trim() : "";
+  const query = typeof body?.query === "string" ? cleanText(body.query).trim() : "";
   if (!query) return jsonError("Type a question first.", 400);
   if (query.length > MAX_QUERY_CHARS) {
     return jsonError(`Questions can be up to ${MAX_QUERY_CHARS} characters.`, 400);
@@ -67,6 +120,9 @@ export async function POST(req) {
 
   const project = projectFrom(body?.project);
   if (!project) return jsonError("That project name isn't valid.", 400);
+
+  const { workspace, error: workspaceError } = await workspaceFor(supabase, user.id, body?.workspaceId);
+  if (workspaceError) return workspaceError;
 
   let ai;
   try {
@@ -81,11 +137,12 @@ export async function POST(req) {
   try {
     const [[embedding], previous] = await Promise.all([
       embedTexts([query], { purpose: "query", signal: req.signal }),
-      getHistory(supabase, user.id, project, HISTORY_TURNS * 2).catch(() => []),
+      getHistory(supabase, workspace.id, user.id, project, HISTORY_TURNS * 2).catch(() => []),
     ]);
-    history = previous.filter((m) => !m.stopped).slice(-HISTORY_TURNS);
+    history = trimHistory(previous.filter((m) => !m.stopped).slice(-HISTORY_TURNS));
 
     const { data, error } = await supabase.rpc("match_chunks", {
+      p_workspace: workspace.id,
       query_embedding: embedding,
       match_project: project,
       match_model: ai.embeddingId,
@@ -105,6 +162,7 @@ export async function POST(req) {
     page: m.page ?? null,
     slide: m.slide ?? null,
     snippet: m.content.slice(0, SNIPPET_CHARS),
+    links: linksIn(m.content),
   }));
 
   const controller = new AbortController();
@@ -133,7 +191,7 @@ export async function POST(req) {
         } else {
           const messages = [
             { role: "system", content: systemPrompt(tag) },
-            ...history.map((m) => ({ role: m.role, content: m.content })),
+            ...history,
             { role: "user", content: userPrompt(tag, query, matches) },
           ];
           for await (const text of streamChat(messages, { signal: controller.signal })) {
@@ -158,9 +216,9 @@ export async function POST(req) {
       const stoppedByUser = !completed && controller.signal.aborted;
       if (answer && (completed || stoppedByUser)) {
         try {
-          await saveExchange(supabase, project, {
+          await saveExchange(supabase, workspace.id, project, {
             question: query,
-            answer: answer.slice(0, MAX_SAVED_CHARS),
+            answer: cleanText(answer).slice(0, MAX_SAVED_CHARS),
             sources,
             stopped: stoppedByUser,
           });
@@ -193,11 +251,23 @@ export async function GET(req) {
   const user = await getUser(supabase);
   if (!user) return jsonError("Please sign in.", 401);
 
+  const limit = rateLimit(`history:${user.id}`, { limit: 60, windowMs: 60_000 });
+  if (!limit.ok) return tooManyRequests(limit.retryAfter);
+
   const project = projectFrom(req.nextUrl.searchParams.get("project"));
   if (!project) return jsonError("That project name isn't valid.", 400);
+  const { workspace, error: workspaceError } = await workspaceFor(
+    supabase,
+    user.id,
+    req.nextUrl.searchParams.get("workspace")
+  );
+  if (workspaceError) return workspaceError;
 
   try {
-    return NextResponse.json({ success: true, messages: await getHistory(supabase, user.id, project) });
+    return NextResponse.json({
+      success: true,
+      messages: await getHistory(supabase, workspace.id, user.id, project),
+    });
   } catch (err) {
     console.error("GET HISTORY ERROR:", err);
     return jsonError("Failed to load history.", 500);
@@ -211,11 +281,20 @@ export async function DELETE(req) {
   const user = await getUser(supabase);
   if (!user) return jsonError("Please sign in.", 401);
 
+  const limit = rateLimit(`clear:${user.id}`, { limit: 20, windowMs: 60_000 });
+  if (!limit.ok) return tooManyRequests(limit.retryAfter);
+
   const project = projectFrom(req.nextUrl.searchParams.get("project"));
   if (!project) return jsonError("That project name isn't valid.", 400);
+  const { workspace, error: workspaceError } = await workspaceFor(
+    supabase,
+    user.id,
+    req.nextUrl.searchParams.get("workspace")
+  );
+  if (workspaceError) return workspaceError;
 
   try {
-    await clearHistory(supabase, user.id, project);
+    await clearHistory(supabase, workspace.id, user.id, project);
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("CLEAR HISTORY ERROR:", err);

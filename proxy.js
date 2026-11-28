@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { INVITE_COOKIE, WORKSPACE_COOKIE } from "@/lib/constants";
+import { SESSION_COOKIE_OPTIONS, supabaseEnv } from "@/lib/supabase/config";
 
-const PROTECTED_PATHS = ["/chat", "/upload"];
+const PROTECTED_PATHS = ["/chat", "/upload", "/w", "/workspaces", "/join"];
+const INVITE_PATH = /^\/join\/([0-9a-f]{64})$/;
+const WORKSPACE_PATH = /^\/w\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/|$)/i;
 
 function isProtected(pathname) {
   return PROTECTED_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
@@ -10,12 +14,11 @@ function isProtected(pathname) {
 export async function proxy(request) {
   let response = NextResponse.next({ request });
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return response;
+  const env = supabaseEnv();
+  if (!env) return response;
 
-  const supabase = createServerClient(url, key, {
+  const supabase = createServerClient(env.url, env.key, {
+    cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -47,12 +50,38 @@ export async function proxy(request) {
 
   if (!userId && isProtected(pathname)) {
     const login = new URL("/login", request.url);
-    login.searchParams.set("next", `${pathname}${search}`);
-    return NextResponse.redirect(login);
+    const invite = INVITE_PATH.exec(pathname)?.[1];
+    // Keep invite tokens out of the sign-in URL and the links in confirmation
+    // emails: park the token in a short-lived cookie that /join reads after sign-in.
+    login.searchParams.set("next", invite ? "/join" : `${pathname}${search}`);
+    const redirect = NextResponse.redirect(login);
+    if (invite) {
+      redirect.cookies.set(INVITE_COOKIE, invite, {
+        path: "/",
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 60 * 60,
+      });
+    }
+    return redirect;
   }
 
   if (userId && pathname === "/login") {
-    return NextResponse.redirect(new URL("/upload", request.url));
+    return NextResponse.redirect(new URL("/chat", request.url));
+  }
+
+  // Remember the last workspace opened. It's only a preference: pages check
+  // membership before using it.
+  const workspace = userId && WORKSPACE_PATH.exec(pathname)?.[1];
+  if (workspace && request.cookies.get(WORKSPACE_COOKIE)?.value !== workspace) {
+    response.cookies.set(WORKSPACE_COOKIE, workspace.toLowerCase(), {
+      path: "/",
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24 * 365,
+    });
   }
 
   return response;

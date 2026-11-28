@@ -42,7 +42,7 @@ function postWithProgress(url, body, onProgress) {
   });
 }
 
-export default function UploadForm({ projects }) {
+export default function UploadForm({ workspaceId, projects }) {
   const router = useRouter();
   const inputRef = useRef(null);
   const [project, setProject] = useState(projects[0] ?? "");
@@ -94,6 +94,7 @@ export default function UploadForm({ projects }) {
     const body = new FormData();
     body.set("file", file);
     body.set("project", slug);
+    body.set("workspaceId", workspaceId);
 
     try {
       const { status, data } = await postWithProgress("/api/upload", body, (value) => {
@@ -327,7 +328,7 @@ export default function UploadForm({ projects }) {
               </div>
             </div>
             <Link
-              href={`/chat?project=${encodeURIComponent(result.project)}`}
+              href={`/w/${workspaceId}/chat?project=${encodeURIComponent(result.project)}`}
               className={buttonClass({ variant: "secondary", size: "sm", className: "self-start sm:self-auto" })}
             >
               Ask about it

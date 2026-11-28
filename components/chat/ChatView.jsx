@@ -35,7 +35,7 @@ function errorForStatus(status) {
   return "Something went wrong. Please try again.";
 }
 
-export default function ChatView({ project, projects, initialMessages, loadError }) {
+export default function ChatView({ workspaceId, canUpload, project, projects, initialMessages, loadError }) {
   const router = useRouter();
   const [messages, setMessages] = useState(() =>
     initialMessages.map((m, i) => ({ ...m, id: `h${i}`, status: m.stopped ? "stopped" : "done" }))
@@ -110,7 +110,7 @@ export default function ChatView({ project, projects, initialMessages, loadError
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, project }),
+        body: JSON.stringify({ query, project, workspaceId }),
         signal: controller.signal,
       });
 
@@ -191,7 +191,8 @@ export default function ChatView({ project, projects, initialMessages, loadError
     const previous = messages;
     setMessages([]);
     try {
-      const res = await fetch(`/api/chat?project=${encodeURIComponent(project)}`, {
+      const params = new URLSearchParams({ workspace: workspaceId, project });
+      const res = await fetch(`/api/chat?${params}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error();
@@ -205,7 +206,7 @@ export default function ChatView({ project, projects, initialMessages, loadError
   function switchProject(name) {
     if (name === project) return;
     abortRef.current?.abort();
-    startTransition(() => router.push(`/chat?project=${encodeURIComponent(name)}`));
+    startTransition(() => router.push(`/w/${workspaceId}/chat?project=${encodeURIComponent(name)}`));
   }
 
   function handleKeyDown(event) {
@@ -282,6 +283,8 @@ export default function ChatView({ project, projects, initialMessages, loadError
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-8 sm:px-6 sm:py-10">
           {messages.length === 0 ? (
             <EmptyState
+              workspaceId={workspaceId}
+              canUpload={canUpload}
               hasDocuments={hasDocuments}
               loadError={loadError}
               project={project}
@@ -424,7 +427,7 @@ function ProjectPicker({ projects, value, onChange, pending }) {
   );
 }
 
-function EmptyState({ hasDocuments, loadError, project, count, onPick }) {
+function EmptyState({ workspaceId, canUpload, hasDocuments, loadError, project, count, onPick }) {
   if (loadError) {
     return (
       <div className="m-auto max-w-sm animate-reveal text-center">
@@ -443,13 +446,23 @@ function EmptyState({ hasDocuments, loadError, project, count, onPick }) {
           <Upload className="size-5 text-fg-muted" aria-hidden="true" />
         </span>
         <h1 className="mt-6 font-serif text-3xl sm:text-4xl">Nothing to search yet</h1>
-        <p className="mt-3 text-fg-muted">
-          Upload a PDF, Word document or slide deck and you can start asking questions about it.
-        </p>
-        <Link href="/upload" className={buttonClass({ className: "mt-8" })}>
-          Upload a document
-          <ArrowRight className="size-4" aria-hidden="true" />
-        </Link>
+        {canUpload ? (
+          <>
+            <p className="mt-3 text-fg-muted">
+              Upload a PDF, Word document or slide deck and everyone in this workspace can ask
+              questions about it.
+            </p>
+            <Link href={`/w/${workspaceId}/upload`} className={buttonClass({ className: "mt-8" })}>
+              Upload a document
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </>
+        ) : (
+          <p className="mt-3 text-fg-muted">
+            This workspace has no documents yet. You&apos;re a viewer, so ask a member or an admin to
+            upload some.
+          </p>
+        )}
       </div>
     );
   }

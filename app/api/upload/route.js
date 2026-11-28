@@ -4,15 +4,19 @@ import { aiConfig, embedTexts, isProviderLimit } from "@/lib/ai";
 import {
   ACCEPTED_EXTENSIONS,
   DEFAULT_PROJECT,
+  cleanText,
   MAX_UPLOAD_BYTES,
   PROJECT_COOKIE,
   getExtension,
+  isUuid,
   isValidProject,
   normalizeProject,
+  roleAtLeast,
 } from "@/lib/constants";
 import { ExtractionError, extractSections } from "@/lib/extract-text";
 import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
 import { createClient, getUser } from "@/lib/supabase/server";
+import { getMembership } from "@/lib/workspaces";
 
 const MAX_CHUNKS = 2000;
 const INSERT_BATCH = 50;
@@ -45,6 +49,20 @@ export async function POST(req) {
   const extension = getExtension(file.name);
   if (!ACCEPTED_EXTENSIONS.includes(extension)) {
     return jsonError("Upload a PDF, Word (.docx), PowerPoint (.pptx), text or Markdown file.", 415);
+  }
+
+  const workspaceId = formData.get("workspaceId");
+  if (!isUuid(workspaceId)) return jsonError("Choose a workspace first.", 400);
+  let membership;
+  try {
+    membership = await getMembership(supabase, user.id, workspaceId);
+  } catch (err) {
+    console.error("UPLOAD MEMBERSHIP ERROR:", err);
+    return jsonError("Something went wrong. Please try again.", 500);
+  }
+  if (!membership) return jsonError("Workspace not found.", 404);
+  if (!roleAtLeast(membership.role, "member")) {
+    return jsonError("Viewers can't upload. Ask an admin to make you a member.", 403);
   }
 
   const rawProject = formData.get("project");
@@ -92,13 +110,13 @@ export async function POST(req) {
       );
     }
 
-    // Embed first so an OpenAI failure leaves nothing behind in the database.
-    const embeddings = await embedTexts(chunks.map((c) => c.text), { purpose: "document" });
-
-    // The document stays "processing" (hidden from search) until every passage is stored.
+    // Insert first, so a full workspace or a revoked role fails before paying
+    // for embeddings. The document stays "processing", hidden from search,
+    // until every passage is stored, and is deleted below if anything fails.
     const { data: doc, error: docError } = await supabase
       .from("documents")
       .insert({
+        workspace_id: workspaceId,
         project,
         filename,
         extension: extension.slice(1),
@@ -108,12 +126,19 @@ export async function POST(req) {
       })
       .select("id")
       .single();
-    if (docError) throw docError;
+    if (docError) {
+      // Quota messages from the database are written for people.
+      if (docError.code === "P0001") return jsonError(docError.message, 409);
+      throw docError;
+    }
     documentId = doc.id;
+
+    const embeddings = await embedTexts(chunks.map((c) => c.text), { purpose: "document" });
 
     for (let i = 0; i < chunks.length; i += INSERT_BATCH) {
       const rows = chunks.slice(i, i + INSERT_BATCH).map((chunk, j) => ({
         document_id: documentId,
+        workspace_id: workspaceId,
         chunk_index: i + j,
         content: chunk.text,
         page: chunk.page,
@@ -124,11 +149,15 @@ export async function POST(req) {
       if (error) throw error;
     }
 
-    const { error: readyError } = await supabase
-      .from("documents")
-      .update({ status: "ready" })
-      .eq("id", documentId);
-    if (readyError) throw readyError;
+    // The database checks every passage is stored before making it searchable.
+    const { error: readyError } = await supabase.rpc("finish_document", { p_document: documentId });
+    if (readyError) {
+      if (readyError.code === "P0001") {
+        await supabase.from("documents").delete().eq("id", documentId);
+        return jsonError(readyError.message, 409);
+      }
+      throw readyError;
+    }
 
     const res = NextResponse.json({
       success: true,
@@ -161,6 +190,6 @@ function tooLarge() {
 
 function cleanFilename(name) {
   const base = String(name).split(/[\\/]/).pop() ?? "";
-  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 160);
+  const cleaned = cleanText(base).replace(/[\t\n]/g, " ").trim().slice(0, 160);
   return cleaned || "document";
 }

@@ -38,15 +38,25 @@ function renderInline(nodes, ctx, prefix) {
         out.push(<em key={key}>{renderInline(node.children, ctx, key)}</em>);
         break;
       case "link": {
+        // Only links that appear word for word in the retrieved passages are
+        // clickable. A planted passage could otherwise get the model to build
+        // a link carrying the reader's earlier questions to another site.
         const href = safeHref(node.href);
         const label = renderInline(node.children, ctx, key);
         out.push(
-          href ? (
+          href && ctx.allowedLinks?.has(href) ? (
             <a key={key} href={href} target="_blank" rel="noopener noreferrer nofollow">
               {label}
             </a>
           ) : (
-            <span key={key}>{label}</span>
+            <span key={key}>
+              {label}
+              {href && (
+                <span className="ml-1 break-all font-mono text-[0.8em] text-fg-subtle" title="Not opened: this link isn't in the cited passages">
+                  ({href.length > 80 ? `${href.slice(0, 80)}…` : href})
+                </span>
+              )}
+            </span>
           )
         );
         break;
@@ -138,7 +148,7 @@ function renderBlocks(blocks, ctx, prefix = "b") {
   });
 }
 
-export default function Markdown({ text, citeCount = 0, onCite }) {
+export default function Markdown({ text, citeCount = 0, onCite, allowedLinks }) {
   let blocks = null;
   try {
     blocks = parseMarkdown(text);
@@ -148,7 +158,7 @@ export default function Markdown({ text, citeCount = 0, onCite }) {
   return (
     <div className="prose-chat">
       {blocks ? (
-        renderBlocks(blocks, { citeCount, onCite })
+        renderBlocks(blocks, { citeCount, onCite, allowedLinks })
       ) : (
         <p className="whitespace-pre-wrap">{text}</p>
       )}

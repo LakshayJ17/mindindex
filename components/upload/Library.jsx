@@ -8,7 +8,9 @@ import FileBadge from "@/components/FileBadge";
 import { cx } from "@/components/ui";
 import { formatBytes, formatDate, pluralize } from "@/lib/format";
 
-export default function Library({ projects, loadError }) {
+// Uploaders can remove their own documents while they're members; admins can
+// remove any. The database enforces the same rule, this only hides buttons.
+export default function Library({ workspaceId, userId, canUpload, isAdmin, uploaders, projects, loadError }) {
   const router = useRouter();
   const [removing, setRemoving] = useState(() => new Set());
   const [confirmId, setConfirmId] = useState(null);
@@ -39,7 +41,7 @@ export default function Library({ projects, loadError }) {
     <aside aria-labelledby="library-heading" className="animate-reveal lg:pt-1" style={{ animationDelay: "120ms" }}>
       <div className="flex items-baseline justify-between border-b border-line pb-3">
         <h2 id="library-heading" className="text-sm font-medium">
-          Your library
+          Workspace library
         </h2>
         {!loadError && <span className="font-mono text-xs text-fg-subtle">{pluralize(total, "file")}</span>}
       </div>
@@ -59,7 +61,9 @@ export default function Library({ projects, loadError }) {
         <div className="mt-6 rounded-xl border border-dashed border-line p-6 text-center">
           <LibraryIcon className="mx-auto size-5 text-fg-subtle" aria-hidden="true" />
           <p className="mt-3 text-sm text-fg-muted">Nothing here yet</p>
-          <p className="mt-1 text-[13px] text-fg-subtle">Files you upload will appear here, grouped by project.</p>
+          <p className="mt-1 text-[13px] text-fg-subtle">
+            Files uploaded to this workspace appear here, grouped by project.
+          </p>
         </div>
       ) : (
         <div className="mt-5 space-y-7">
@@ -72,7 +76,7 @@ export default function Library({ projects, loadError }) {
                   <span className="font-mono text-[11px] text-fg-subtle">{project.documents.length}</span>
                 </div>
                 <Link
-                  href={`/chat?project=${encodeURIComponent(project.name)}`}
+                  href={`/w/${workspaceId}/chat?project=${encodeURIComponent(project.name)}`}
                   className="inline-flex shrink-0 items-center gap-1 rounded text-xs text-fg-muted transition-colors hover:text-accent"
                 >
                   Chat
@@ -83,6 +87,9 @@ export default function Library({ projects, loadError }) {
               <ul className="mt-2">
                 {project.documents.map((doc) => {
                   const isRemoving = removing.has(doc.id);
+                  const canRemove = isAdmin || (canUpload && doc.uploaderId === userId);
+                  const uploader =
+                    doc.uploaderId === userId ? "you" : (uploaders[doc.uploaderId] ?? "a former member");
                   return (
                     <li
                       key={doc.id}
@@ -115,9 +122,12 @@ export default function Library({ projects, loadError }) {
                             {formatDate(doc.createdAt)}
                           </time>
                         </p>
+                        <p className="truncate text-[11px] text-fg-subtle" title={uploader}>
+                          Added by {uploader}
+                        </p>
                       </div>
 
-                      {confirmId === doc.id ? (
+                      {!canRemove ? null : confirmId === doc.id ? (
                         <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"

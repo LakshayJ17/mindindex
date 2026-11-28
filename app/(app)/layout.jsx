@@ -1,10 +1,22 @@
 import { redirect } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
+import { roleAtLeast } from "@/lib/constants";
 import { getSession } from "@/lib/supabase/server";
+import { getMyWorkspaces, getPendingCounts } from "@/lib/workspaces";
 
 export default async function AppLayout({ children }) {
-  const { user } = await getSession();
+  const { supabase, user } = await getSession();
   if (!user) redirect("/login");
+
+  let workspaces = [];
+  try {
+    workspaces = await getMyWorkspaces(supabase, user.id);
+    const adminIds = workspaces.filter((w) => roleAtLeast(w.role, "admin")).map((w) => w.id);
+    const pending = await getPendingCounts(supabase, adminIds);
+    workspaces = workspaces.map((w) => ({ ...w, pending: pending[w.id] ?? 0 }));
+  } catch (err) {
+    console.error("WORKSPACE LIST ERROR:", err);
+  }
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -14,7 +26,7 @@ export default async function AppLayout({ children }) {
       >
         Skip to content
       </a>
-      <AppHeader email={user.email} />
+      <AppHeader email={user.email} workspaces={workspaces} />
       <main id="main" className="flex flex-1 flex-col">
         {children}
       </main>

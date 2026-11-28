@@ -2,9 +2,12 @@
 
 Ask questions across your documents and get answers that cite their sources.
 
-Upload PDFs, Word documents, slide decks, text or Markdown files into a **project**. MindIndex splits
-each file into passages, embeds them, and answers questions from those passages only. Answers include
-numbered citations that open the passage they came from, with its page or slide number.
+Each team gets its own **workspace**. Members upload PDFs, Word documents, slide decks, text or
+Markdown files into projects. MindIndex splits each file into passages, embeds them, and answers
+questions from those passages only. Answers include numbered citations that open the passage they came
+from, with its page or slide number.
+
+People join a workspace through an invite link or QR code, and an admin approves each request.
 
 ## Stack
 
@@ -35,6 +38,15 @@ Open your Supabase project's **SQL Editor**, paste in
 The migration grants table access itself, so it works on projects created after Supabase stopped
 exposing new tables to the API automatically.
 
+If the project already has an older MindIndex schema, remove it first. This deletes those tables' data:
+
+```sql
+drop function if exists public.match_chunks;
+drop table if exists public.chunks, public.messages, public.documents, public.audit_log,
+  public.join_requests, public.workspace_invites, public.workspace_members, public.workspaces cascade;
+drop schema if exists private cascade;
+```
+
 **3. Configure auth**
 
 In **Authentication > URL Configuration**, set:
@@ -43,10 +55,12 @@ In **Authentication > URL Configuration**, set:
 - **Redirect URLs**: `http://localhost:3000/**` for local development. Links back to the Site URL's
   domain are always allowed, so production needs no entry.
 
-Sign-up asks people to confirm their email by default. Supabase's built-in email service only
-delivers to your project's team members and is heavily rate limited. Before you invite other people,
-either add your own SMTP provider (**Authentication > Emails > SMTP settings**), or turn off
-**Confirm email** under **Authentication > Sign In / Providers > Email**.
+Keep **Confirm email** turned on (**Authentication > Sign In / Providers > Email**). Admins approve
+people by their email address, and without confirmation anyone could sign up as someone else's
+address, or claim it before its owner and inherit their later Google sign-in. Supabase's built-in email
+service only delivers to your project's team members and is heavily rate limited, so before you invite
+other people, add your own SMTP provider (**Authentication > Emails > SMTP settings**). People who sign
+in with Google don't need the email step.
 
 **4. Google sign-in (optional)**
 
@@ -63,7 +77,26 @@ The **Continue with Google** button appears on the sign-in page once Google is t
 If someone who signed up with email later uses Google with the same address, Supabase links the two
 to one account.
 
-**5. Run**
+**5. Harden Supabase Auth (recommended before inviting people)**
+
+The Supabase Auth API is public, so these settings also apply to anyone calling it directly instead of
+going through this app:
+
+- **Authentication > Sign In / Providers > Email**: set the minimum password length to 8, the same as
+  the app.
+- **Captcha**: create a Cloudflare Turnstile widget for your domain. In Supabase, open
+  **Authentication > Attack Protection**, turn on captcha protection, choose Turnstile and paste the
+  secret key. Then set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` in Vercel and redeploy. Turn on both at once:
+  if Supabase requires a captcha and the app has no site key, sign-in fails.
+- **Rate limits** (**Authentication > Rate Limits**): keep the email limits low. Sign-ins arrive from
+  the server's address, so the app also limits attempts per visitor and per email.
+- **Secure password change** (**Authentication > Sign In / Providers > Email**): turn it on. The app
+  only lets people change their password from a recent reset link, but the Supabase Auth API is
+  public, so this setting is what covers direct calls.
+- **Anonymous sign-ins**: leave them off. The workspace functions refuse anonymous users anyway.
+- Set `NEXT_PUBLIC_SITE_URL` in production so invite links and email links always use your domain.
+
+**6. Run**
 
 ```bash
 npm run dev     # http://localhost:3000
@@ -84,6 +117,34 @@ Override either model with `CHAT_MODEL` and `EMBEDDING_MODEL`. Each document rec
 model that indexed it, and search only uses documents that match the current one. If you switch
 providers, upload your documents again. The library marks the ones that need it.
 
+## Workspaces and roles
+
+| Role   | Ask questions | Upload, delete own files | Delete any file, invite, approve, manage members | Manage admins, transfer, delete workspace |
+| ------ | :-: | :-: | :-: | :-: |
+| Viewer | yes | | | |
+| Member | yes | yes | | |
+| Admin  | yes | yes | yes (members and viewers only) | |
+| Owner  | yes | yes | yes | yes |
+
+- **Documents** belong to the workspace and every member can search them. They stay when the person
+  who uploaded them leaves. **Chat history** is private to each person and is deleted when they leave
+  or are removed.
+- **Invites** are links (also shown as a QR code) that add a member or a viewer, never an admin. Each
+  one expires after 1, 7 or 30 days, works for 1 to 100 people, and once per person. By default an
+  admin approves every request; you can turn that off for an invite. Links are shown once: the
+  database stores only a SHA-256 hash of the token. While someone signs in, the token waits in a
+  one-hour cookie rather than in the URL, so it doesn't end up in emails or logs.
+- **Leaving is final without approval.** Anyone who leaves or is removed needs an admin's approval to
+  come back, even through an invite that normally skips it. When someone is removed, leaves or stops
+  being an admin, the invites they created are revoked and requests made through them are cancelled.
+  Revoking an invite also cancels its pending requests.
+- **Activity** (admins only) records invites, requests, role changes, removals, ownership transfers,
+  and document uploads and deletions. Nobody can edit or delete entries.
+- **Emails** of everyone in a workspace are visible to its other members, as in a team directory.
+- **Limits**: a person can own 3 workspaces and be in 50. A workspace holds 50 people, 300 documents,
+  30,000 passages, 20,000 messages and 20 active invites. Each person keeps up to 2,000 messages per
+  workspace and can add 100 documents an hour. Change the numbers in the migration.
+
 ## How it works
 
 ```
@@ -99,35 +160,68 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 | `app/page.js`            | Landing page                                                  |
 | `app/login`              | Sign in, sign up and password reset                           |
 | `app/auth/callback`      | Handles links from confirmation and reset emails              |
-| `app/(app)/upload`       | Upload form and the library, grouped by project               |
-| `app/(app)/chat`         | Chat with one project at a time (`/chat?project=<name>`)      |
+| `app/(app)/workspaces`   | Your workspaces, creating one, and your pending join requests  |
+| `app/(app)/w/[id]/chat`  | Chat with one project of a workspace (`?project=<name>`)      |
+| `app/(app)/w/[id]/upload` | Upload form and the workspace library                        |
+| `app/(app)/w/[id]/settings` | Members, roles, invites, join requests, activity          |
+| `app/(app)/join/[token]` | Accept an invite link                                         |
+| `lib/actions/workspaces.js` | Server actions that call the workspace database functions |
 | `app/api/upload`         | `POST` a file into a project                                  |
 | `app/api/chat`           | `POST` a question (streamed), `GET` history, `DELETE` to clear |
 | `app/api/documents/[id]` | `DELETE` a file and its passages                              |
 | `lib/extract-text.js`    | Text extraction with size, time and zip-bomb limits           |
 | `lib/ai.js`              | Provider selection, embeddings and streamed answers           |
 | `lib/markdown.js`        | Parser for answers, rendered by `components/chat/Markdown.jsx` |
-| `supabase/migrations`    | Tables, row level security policies and the `match_chunks` search function |
-| `proxy.js`               | Refreshes the Supabase session and protects `/chat` and `/upload` |
+| `supabase/migrations`    | Tables, row level security, workspace functions and `match_chunks` |
+| `proxy.js`               | Refreshes the Supabase session and protects the app's pages    |
 
 ## Security
 
-- **Per-user isolation lives in the database.** Every table has row level security, and the server
+- **Workspace isolation lives in the database.** Every table has row level security, and the server
   talks to Supabase with the signed-in user's token, never with an admin key. A bug in the app can't
-  return another user's documents, passages or messages. The policies are in the migration file.
+  return another workspace's documents, passages, messages, invites or activity.
+- **Roles are enforced by the database too.** Membership, roles, invites and join requests have no
+  direct write access. They change only through functions in the migration, and each one checks the
+  caller's role itself, since anyone signed in can call the Supabase API directly. Invites can't grant
+  admin, nobody can change their own role, and only the owner manages admins.
+- **The database enforces its own limits.** Signed-in users can call the Supabase API directly, so
+  the schema repeats the app's checks: file size and format, passage length, project names and message
+  size. Users can only change a document's `status` column, and anonymous requests have no access.
+- **Sessions** live in `HttpOnly` cookies, `Secure` in production. Every Supabase call runs on the
+  server, so no page script can read the session tokens.
 - **Uploads** are capped at 4 MB, just under Vercel's 4.5 MB request limit. They're limited to an
-  allow-list of formats and parsed in memory, so nothing is written to disk. Zip-based files are
+  allow-list of formats, and the first bytes must match the extension (`%PDF-`, or a ZIP header for
+  DOCX and PPTX). Files are parsed in memory, so nothing is written to disk. Zip-based files are
   checked for decompression bombs. PDFs are limited to 500 pages and a 20-second parsing budget.
+- **Input cleaning.** Questions, filenames, passages and saved answers have control characters and
+  invalid Unicode removed before they're stored or sent to the model.
 - **Documents stay hidden until fully indexed.** A failed upload is deleted together with its passages.
 - **Prompt injection.** Retrieved passages are wrapped in a randomly named tag on every request, and
   the model is told to treat that content as untrusted. Answers are rendered without raw HTML, and
   links are limited to `http`, `https` and `mailto`.
-- **Abuse.** Each user can ask 20 questions a minute and upload 15 files every 10 minutes. These limits
-  are kept in memory, so on serverless hosting they're approximate. For strict limits, back `rateLimit`
-  in `lib/http.js` with Redis. POST and DELETE requests from other origins are rejected.
-- **Headers.** `next.config.mjs` sets `nosniff`, `frame-ancestors 'none'`, HSTS, a strict referrer
-  policy and a restrictive permissions policy.
+- **Abuse.** Each user can ask 20 questions a minute and upload 15 files every 10 minutes. Sign-in is
+  limited per visitor and per email, and sign-up and password reset per visitor. With
+  `NEXT_PUBLIC_TURNSTILE_SITE_KEY` set, those forms also need a Turnstile captcha, which Supabase
+  verifies. The app's limits are kept in memory, so on serverless hosting they're approximate. For
+  strict limits, back `rateLimit` in `lib/http.js` with Redis.
+- **Cross-site requests.** POST and DELETE requests from other sites are rejected using the `Origin`
+  and `Sec-Fetch-Site` headers. No route sends CORS headers, so other sites can't read responses.
+- **Headers.** `next.config.mjs` sets a Content Security Policy that only allows this site plus
+  Cloudflare Turnstile, along with HSTS, `upgrade-insecure-requests`, `nosniff`, `frame-ancestors
+  'none'`, a same-origin opener and resource policy, a strict referrer policy and a restrictive
+  permissions policy. Vercel redirects HTTP to HTTPS.
+- **Not used:** the app has no admin pages, storage buckets or webhooks, and never needs the Supabase
+  `service_role` key.
 
-Known limit: a PDF crafted to decompress into a very large stream on a single page can still use a lot
-of memory before the time budget applies. For more isolation, run `extractSections` in a worker thread
-with `resourceLimits`.
+- **Answers can't smuggle data out.** A member could plant text in a document that tries to make the
+  model write a link carrying the reader's earlier questions. Links in answers are only clickable when
+  the exact URL appears in one of the passages the answer cites; any other link is shown as plain text.
+
+Known limits:
+
+- A PDF crafted to decompress into a very large stream on a single page can still use a lot of memory
+  before the time budget applies.
+- Deleting a document doesn't remove the short snippets of it saved with earlier answers in people's
+  chat history. Clearing a conversation does.
+- The app's own rate limits are kept in memory per server instance. For strict limits, back
+  `rateLimit` in `lib/http.js` with Redis.

@@ -40,6 +40,7 @@ class PlainTextFallback extends Component {
 function AssistantMessage({ message, project, onRetry }) {
   const { id, content, status, error } = message;
   const sources = message.sources ?? [];
+  const allowedLinks = new Set(sources.flatMap((s) => (Array.isArray(s.links) ? s.links : [])));
   const [activeSource, setActiveSource] = useState(null);
   const [copied, setCopied] = useState(false);
   const sourcesRef = useRef(null);
@@ -71,7 +72,12 @@ function AssistantMessage({ message, project, onRetry }) {
 
         {content && (
           <PlainTextFallback text={content}>
-            <Markdown text={content} citeCount={sources.length} onCite={showSource} />
+            <Markdown
+              text={content}
+              citeCount={sources.length}
+              onCite={showSource}
+              allowedLinks={allowedLinks}
+            />
           </PlainTextFallback>
         )}
 

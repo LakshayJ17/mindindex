@@ -6,7 +6,7 @@ import { isGoogleEnabled } from "@/lib/supabase/server";
 export const metadata = { title: "Sign in" };
 
 const MODES = new Set(["signin", "signup", "reset"]);
-const ERRORS = new Set(["link", "google"]);
+const ERRORS = new Set(["link", "google", "busy"]);
 
 export default async function LoginPage({ searchParams }) {
   const [{ next, mode, error }, google] = await Promise.all([searchParams, isGoogleEnabled()]);
@@ -17,6 +17,7 @@ export default async function LoginPage({ searchParams }) {
         next={safeRedirectPath(typeof next === "string" ? next : undefined)}
         error={ERRORS.has(error) ? error : null}
         google={google}
+        captchaSiteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || null}
       />
     </AuthShell>
   );

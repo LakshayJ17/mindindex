@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { authenticate, signInWithGoogle } from "@/app/auth/actions";
+import Captcha from "@/components/auth/Captcha";
 import { buttonClass, cx } from "@/components/ui";
 import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
 
@@ -70,8 +71,9 @@ export function PasswordInput({ id, name, autoComplete }) {
 }
 
 const NOTICES = {
-  link: "That link is invalid or has expired. Request a new one below.",
+  link: "That link didn't work here. Links only work in the browser you requested them from, and expire after an hour. If you were confirming your email, it's confirmed: sign in below.",
   google: "Google sign-in didn't finish. Try again, or use your email.",
+  busy: "Too many attempts. Please wait a few minutes and try again.",
 };
 
 function GoogleLogo(props) {
@@ -119,7 +121,7 @@ function GoogleSignIn({ next }) {
   );
 }
 
-function ModeForm({ mode, next, google, onMode }) {
+function ModeForm({ mode, next, google, captchaSiteKey, onMode }) {
   const [state, formAction, pending] = useActionState(authenticate, {});
   const copy = COPY[mode];
 
@@ -194,6 +196,8 @@ function ModeForm({ mode, next, google, onMode }) {
             </Field>
           )}
 
+          {captchaSiteKey && <Captcha siteKey={captchaSiteKey} resetKey={state} />}
+
           {state.error && (
             <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -241,10 +245,16 @@ function ModeForm({ mode, next, google, onMode }) {
   );
 }
 
-export default function AuthForm({ initialMode = "signin", next, error, google }) {
+export default function AuthForm({ initialMode = "signin", next, error, google, captchaSiteKey }) {
   const [mode, setMode] = useState(initialMode);
+  const forInvite = next === "/join" || next?.startsWith("/join/");
   return (
     <div className="w-full max-w-sm">
+      {forInvite && !NOTICES[error] && (
+        <p className="mb-8 rounded-lg border border-accent/30 bg-accent/[0.05] p-3 text-sm text-fg-muted">
+          Sign in or create an account to accept your workspace invite.
+        </p>
+      )}
       {NOTICES[error] && (
         <p role="alert" className="mb-8 flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] p-3 text-sm text-danger">
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -252,7 +262,14 @@ export default function AuthForm({ initialMode = "signin", next, error, google }
         </p>
       )}
       {/* Keyed by mode so switching forms also resets their state. */}
-      <ModeForm key={mode} mode={mode} next={next} google={google} onMode={setMode} />
+      <ModeForm
+        key={mode}
+        mode={mode}
+        next={next}
+        google={google}
+        captchaSiteKey={captchaSiteKey}
+        onMode={setMode}
+      />
     </div>
   );
 }
