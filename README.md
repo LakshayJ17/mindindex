@@ -7,7 +7,8 @@ Markdown files into projects. MindIndex splits each file into passages, embeds t
 questions from those passages only. Answers include numbered citations that open the passage they came
 from, with its page or slide number.
 
-People join a workspace through an invite link or QR code, and an admin approves each request.
+People join a workspace through an invite link or QR code, and an admin approves each request. An
+owner can also let anyone with a verified email at their company's domain join without an invite.
 
 ## Stack
 
@@ -33,7 +34,8 @@ cp .env.example .env.local   # then fill in the values
 
 Open your Supabase project's **SQL Editor** and run each file in `supabase/migrations`, oldest first:
 `20261123000000_init.sql`, then `20261128000000_rejoin_and_owner_leave.sql`, then
-`20261129000000_hardening.sql`. Each file is safe to run again. If you use the Supabase CLI, run
+`20261129000000_hardening.sql`, then `20261130000000_company_domain_join.sql`. Each file is safe to
+run again. If you use the Supabase CLI, run
 `supabase link` and then `supabase db push` instead.
 
 The migration grants table access itself, so it works on projects created after Supabase stopped
@@ -46,7 +48,8 @@ drop function if exists public.match_chunks, public.create_workspace, public.ren
   public.create_invite, public.revoke_invite, public.get_invite, public.redeem_invite,
   public.cancel_join_request, public.decide_join_request, public.set_member_role, public.remove_member,
   public.leave_workspace, public.transfer_ownership, public.delete_workspace, public.finish_document,
-  public.my_departures, public.request_rejoin, public.use_ai_budget;
+  public.my_departures, public.request_rejoin, public.use_ai_budget, public.set_join_domain,
+  public.domain_workspaces, public.join_by_domain;
 drop table if exists public.chunks, public.messages, public.documents, public.audit_log,
   public.join_requests, public.workspace_invites, public.workspace_members, public.workspaces cascade;
 drop schema if exists private cascade;
@@ -145,12 +148,17 @@ providers, upload your documents again. The library marks the ones that need it.
   it. An owner leaves by naming the next owner, or deletes the workspace instead. When someone is removed, leaves or stops
   being an admin, the invites they created are revoked and requests made through them are cancelled.
   Revoking an invite also cancels its pending requests.
+- **Company email** (owner only, off by default) lets anyone with a verified email at the owner's own
+  domain find the workspace on their Workspaces page and join as a member or viewer. The domain is
+  always the owner's own, so nobody can open a workspace to another company, and free providers such
+  as gmail.com are refused. People who left, were removed or were declined still need an admin.
 - **Activity** (admins only) records invites, requests, role changes, removals, ownership transfers,
   and document uploads and deletions. Nobody can edit or delete entries.
 - **Emails** of everyone in a workspace are visible to its other members, as in a team directory.
 - **Limits**: a person can own 3 workspaces and be in 50. A workspace holds 50 people, 300 documents,
-  30,000 passages, 20,000 messages and 20 active invites. Each person keeps up to 2,000 messages per
-  workspace and can add 100 documents an hour. Change the numbers in the migration.
+  30,000 passages, 10,000 messages and 20 active invites. Each person keeps up to 1,000 messages per
+  workspace, has 3 uploads in progress at a time, adds up to 30,000 passages in all and 100 documents
+  an hour. Change the numbers in the migrations.
 
 ## How it works
 
@@ -191,6 +199,9 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
   direct write access. They change only through functions in the migration, and each one checks the
   caller's role itself, since anyone signed in can call the Supabase API directly. Invites can't grant
   admin, nobody can change their own role, and only the owner manages admins.
+- **Company email join trusts Supabase's email confirmation.** The database checks the address's
+  domain and that Supabase has confirmed it. Keep **Confirm email** on (Authentication > Sign In /
+  Providers > Email); without it, anyone could sign up with a colleague's address and join.
 - **The database enforces its own limits.** Signed-in users can call the Supabase API directly, so
   the schema repeats the app's checks: file size and format, passage length, project names and message
   size. Users can only change a document's `status` column, and anonymous requests have no access.

@@ -21,7 +21,13 @@ function describe({ action, target, details }) {
     case "request.rejected":
       return `declined ${target}`;
     case "member.joined":
-      return `joined as ${role(details.role)} through an invite`;
+      return details.domain
+        ? `joined as ${role(details.role)} with an @${details.domain} email`
+        : `joined as ${role(details.role)} through an invite`;
+    case "domain_join.enabled":
+      return `let anyone with an @${target} email join as ${role(details.role)}`;
+    case "domain_join.disabled":
+      return `stopped people with an @${target} email joining without an invite`;
     case "member.role_changed":
       return `changed ${target} from ${role(details.from)} to ${role(details.to)}`;
     case "member.removed":

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { ArrowUpRight, Link2, Users } from "lucide-react";
+import CompanyWorkspaces from "@/components/workspaces/CompanyWorkspaces";
 import CreateWorkspaceForm from "@/components/workspaces/CreateWorkspaceForm";
 import FormerWorkspaces from "@/components/workspaces/FormerWorkspaces";
 import MyRequests from "@/components/workspaces/MyRequests";
-import { ROLE_LABELS } from "@/lib/constants";
+import { ROLE_LABELS, emailDomain } from "@/lib/constants";
 import { getSession } from "@/lib/supabase/server";
-import { getMyDepartures, getMyJoinRequests, getMyWorkspaces } from "@/lib/workspaces";
+import { getDomainWorkspaces, getMyDepartures, getMyJoinRequests, getMyWorkspaces } from "@/lib/workspaces";
 
 export const metadata = { title: "Workspaces" };
 
@@ -15,12 +16,14 @@ export default async function WorkspacesPage() {
   let workspaces = [];
   let requests = [];
   let departures = [];
+  let openToDomain = [];
   let loadError = false;
   try {
-    [workspaces, requests, departures] = await Promise.all([
+    [workspaces, requests, departures, openToDomain] = await Promise.all([
       getMyWorkspaces(supabase, user.id),
       getMyJoinRequests(supabase, user.id),
       getMyDepartures(supabase),
+      getDomainWorkspaces(supabase),
     ]);
   } catch (err) {
     console.error("WORKSPACES LOAD ERROR:", err);
@@ -47,7 +50,7 @@ export default async function WorkspacesPage() {
       )}
 
       {workspaces.length > 0 && (
-        <ul className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {workspaces.map((w) => (
             <li key={w.id}>
               <Link
@@ -73,6 +76,7 @@ export default async function WorkspacesPage() {
         </ul>
       )}
 
+      <CompanyWorkspaces domain={emailDomain(user.email)} workspaces={openToDomain} />
       {/* Rejoin requests show on their former workspace's card instead. */}
       <MyRequests requests={requests.filter((r) => r.source !== "rejoin")} />
       <FormerWorkspaces departures={departures} />
@@ -105,7 +109,8 @@ export default async function WorkspacesPage() {
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-fg-muted">
             Ask an admin of your team&apos;s workspace for an invite link or QR code. Open it while
-            signed in, and an admin approves your request.
+            signed in, and an admin approves your request. If your team lets your company email join,
+            its workspace shows up on this page.
           </p>
         </section>
       </div>

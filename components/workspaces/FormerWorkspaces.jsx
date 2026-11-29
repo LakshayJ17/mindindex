@@ -72,7 +72,7 @@ export default function FormerWorkspaces({ departures }) {
       <p className="mt-1 text-xs text-fg-subtle">
         An owner or admin has to approve before you get access again.
       </p>
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {departures.map((d) => {
           const Icon = d.reason === "removed" ? UserX : DoorOpen;
           return (

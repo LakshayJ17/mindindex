@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import ActivitySection from "@/components/workspaces/ActivitySection";
+import CompanyEmailSection from "@/components/workspaces/CompanyEmailSection";
 import DangerZone from "@/components/workspaces/DangerZone";
 import GeneralSection from "@/components/workspaces/GeneralSection";
 import InvitesSection from "@/components/workspaces/InvitesSection";
@@ -7,7 +8,14 @@ import MembersSection from "@/components/workspaces/MembersSection";
 import RequestsSection from "@/components/workspaces/RequestsSection";
 import { roleAtLeast } from "@/lib/constants";
 import { getSession } from "@/lib/supabase/server";
-import { getAuditLog, getInvites, getMembers, getMembership, getPendingRequests } from "@/lib/workspaces";
+import {
+  getAuditLog,
+  getInvites,
+  getJoinDomain,
+  getMembers,
+  getMembership,
+  getPendingRequests,
+} from "@/lib/workspaces";
 
 export const metadata = { title: "Settings" };
 
@@ -19,12 +27,13 @@ export default async function SettingsPage({ params }) {
 
   const isAdmin = roleAtLeast(workspace.role, "admin");
   // Admin-only data is also hidden by row level security; skip the queries otherwise.
-  const [members, invites, requests, accessLog, documentLog] = await Promise.all([
+  const [members, invites, requests, accessLog, documentLog, joinDomain] = await Promise.all([
     getMembers(supabase, workspace.id),
     isAdmin ? getInvites(supabase, workspace.id) : [],
     isAdmin ? getPendingRequests(supabase, workspace.id) : [],
     isAdmin ? getAuditLog(supabase, workspace.id) : [],
     isAdmin ? getAuditLog(supabase, workspace.id, { documents: true }) : [],
+    isAdmin ? getJoinDomain(supabase, workspace.id) : null,
   ]);
   const emails = Object.fromEntries(members.map((m) => [m.userId, m.email]));
 
@@ -42,6 +51,7 @@ export default async function SettingsPage({ params }) {
         )}
         <MembersSection workspace={workspace} myId={user.id} members={members} />
         {isAdmin && <InvitesSection workspace={workspace} invites={invites} emails={emails} />}
+        {isAdmin && <CompanyEmailSection workspace={workspace} setting={joinDomain} myEmail={user.email} />}
         {isAdmin && <ActivitySection access={accessLog} documents={documentLog} />}
         {workspace.role === "owner" && <DangerZone workspace={workspace} />}
       </div>
