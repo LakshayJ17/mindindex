@@ -188,6 +188,7 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 | `lib/ai.js`              | Provider selection, embeddings and streamed answers           |
 | `lib/markdown.js`        | Parser for answers, rendered by `components/chat/Markdown.jsx` |
 | `lib/seo.js`             | Site description and FAQ used by the home page, its structured data and `/llms.txt` |
+| `public/873159c9129c742f58103adb26ba80c9.txt` | IndexNow key, so Bing and other engines can be told when pages change |
 | `supabase/migrations`    | Tables, row level security, workspace functions and `match_chunks` |
 | `proxy.js`               | Refreshes the Supabase session and protects the app's pages    |
 
