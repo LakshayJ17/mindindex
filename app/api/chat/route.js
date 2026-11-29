@@ -12,6 +12,7 @@ import {
 import { clearHistory, getHistory, saveExchange } from "@/lib/data";
 import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
 import { createClient, getUser } from "@/lib/supabase/server";
+import { isSignedMessage, signMessage } from "@/lib/history-signature";
 import { getMembership } from "@/lib/workspaces";
 
 const TOP_K = 6;
@@ -22,6 +23,10 @@ const HISTORY_TOTAL_CHARS = 12_000;
 const SNIPPET_CHARS = 600;
 const MAX_SAVED_CHARS = 12_000;
 const LINKS_PER_SOURCE = 5;
+// Worst case for one question: the question, capped history, six passages and
+// the system prompt in, plus the longest answer out. Counted against the daily
+// AI budget before any AI call.
+const QUESTION_TOKEN_ESTIMATE = Math.ceil((2000 + 12_000 + 6 * 1200 + 1200) / 4) + 4500;
 const URL_IN_TEXT = /https?:\/\/[^\s<>()[\]{}"'`]+/gi;
 const PROVIDER_LIMIT = "The AI provider is busy right now. Wait a minute and try again.";
 const PROVIDER_DAILY_LIMIT =
@@ -134,6 +139,14 @@ export async function POST(req) {
     return jsonError("Answering isn't configured on the server yet.", 503);
   }
 
+  const { error: budgetError } = await supabase.rpc("use_ai_budget", { p_tokens: QUESTION_TOKEN_ESTIMATE });
+  if (budgetError) {
+    if (budgetError.code === "P0001") return jsonError(budgetError.message, 429);
+    console.error("AI BUDGET ERROR:", budgetError);
+    return jsonError("Something went wrong. Please try again.", 500);
+  }
+
+  const historyScope = { workspaceId: workspace.id, userId: user.id, project };
   let matches;
   let history;
   try {
@@ -141,7 +154,10 @@ export async function POST(req) {
       embedTexts([query], { purpose: "query", signal: req.signal }),
       getHistory(supabase, workspace.id, user.id, project, HISTORY_TURNS * 2).catch(() => []),
     ]);
-    history = trimHistory(previous.filter((m) => !m.stopped).slice(-HISTORY_TURNS));
+    // Only messages the server signed go back to the model; see lib/history-signature.js.
+    history = trimHistory(
+      previous.filter((m) => !m.stopped && isSignedMessage(m, historyScope)).slice(-HISTORY_TURNS)
+    );
 
     const { data, error } = await supabase.rpc("match_chunks", {
       p_workspace: workspace.id,
@@ -223,6 +239,7 @@ export async function POST(req) {
             answer: cleanText(answer).slice(0, MAX_SAVED_CHARS),
             sources,
             stopped: stoppedByUser,
+            sign: (role, content) => signMessage({ ...historyScope, role, content }),
           });
         } catch (err) {
           console.error("CHAT SAVE ERROR:", err);

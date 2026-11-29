@@ -91,6 +91,12 @@ export default function JoinCard({ token, invite }) {
           : " You'll get access straight away."}
       </p>
       <p className="mt-3 text-xs text-fg-subtle">
+        {invite.invited_by ? (
+          <>
+            Invite created by <span className="text-fg-muted">{invite.invited_by}</span>. Only accept if
+            you know them.{" "}
+          </>
+        ) : null}
         People in this workspace will see your email address.
       </p>
       <form action={formAction} className="mt-6 space-y-3">

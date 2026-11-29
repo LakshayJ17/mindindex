@@ -1,5 +1,14 @@
 import { parseInline, parseMarkdown, safeHref } from "@/lib/markdown";
 
+function hostOf(href) {
+  try {
+    const url = new URL(href);
+    return url.protocol === "mailto:" ? url.pathname : url.hostname.replace(/^www\./, "");
+  } catch {
+    return href;
+  }
+}
+
 function withBreaks(text, key) {
   return text
     .split("\n")
@@ -45,8 +54,11 @@ function renderInline(nodes, ctx, prefix) {
         const label = renderInline(node.children, ctx, key);
         out.push(
           href && ctx.allowedLinks?.has(href) ? (
+            // The destination is always visible, so a link from a document
+            // can't hide where it goes behind friendly text.
             <a key={key} href={href} target="_blank" rel="noopener noreferrer nofollow">
               {label}
+              <span className="ml-1 font-mono text-[0.8em] text-fg-subtle no-underline">({hostOf(href)})</span>
             </a>
           ) : (
             <span key={key}>

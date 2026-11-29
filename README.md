@@ -32,7 +32,8 @@ cp .env.example .env.local   # then fill in the values
 **2. Create the database schema**
 
 Open your Supabase project's **SQL Editor** and run each file in `supabase/migrations`, oldest first:
-`20261123000000_init.sql`, then `20261128000000_rejoin_and_owner_leave.sql`. If you use the Supabase CLI, run
+`20261123000000_init.sql`, then `20261128000000_rejoin_and_owner_leave.sql`, then
+`20261129000000_hardening.sql`. Each file is safe to run again. If you use the Supabase CLI, run
 `supabase link` and then `supabase db push` instead.
 
 The migration grants table access itself, so it works on projects created after Supabase stopped
@@ -45,7 +46,7 @@ drop function if exists public.match_chunks, public.create_workspace, public.ren
   public.create_invite, public.revoke_invite, public.get_invite, public.redeem_invite,
   public.cancel_join_request, public.decide_join_request, public.set_member_role, public.remove_member,
   public.leave_workspace, public.transfer_ownership, public.delete_workspace, public.finish_document,
-  public.my_departures, public.request_rejoin;
+  public.my_departures, public.request_rejoin, public.use_ai_budget;
 drop table if exists public.chunks, public.messages, public.documents, public.audit_log,
   public.join_requests, public.workspace_invites, public.workspace_members, public.workspaces cascade;
 drop schema if exists private cascade;
@@ -195,6 +196,14 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
   size. Users can only change a document's `status` column, and anonymous requests have no access.
 - **Sessions** live in `HttpOnly` cookies, `Secure` in production. Every Supabase call runs on the
   server, so no page script can read the session tokens.
+- **Decompression bombs.** DOCX and PPTX files are read by a small ZIP reader that refuses duplicate
+  or overlapping entries and caps the real decompressed size of each file. Every compressed stream in
+  a PDF is decoded against a 100 MB budget before the PDF parser sees it; encrypted PDFs and the old
+  LZW and RunLength formats are refused because they can't be checked that way.
+- **Daily AI budget.** Each person can use about 1.5 million AI tokens a day across uploads and
+  questions, recorded in the database before each call.
+- **Signed chat history.** The server signs every message it saves and only replays signed messages
+  to the model, so history written directly through the API can't steer it.
 - **Uploads** are capped at 4 MB, just under Vercel's 4.5 MB request limit. They're limited to an
   allow-list of formats, and the first bytes must match the extension (`%PDF-`, or a ZIP header for
   DOCX and PPTX). Files are parsed in memory, so nothing is written to disk. Zip-based files are
@@ -225,8 +234,6 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 
 Known limits:
 
-- A PDF crafted to decompress into a very large stream on a single page can still use a lot of memory
-  before the time budget applies.
 - Deleting a document doesn't remove the short snippets of it saved with earlier answers in people's
   chat history. Clearing a conversation does.
 - The app's own rate limits are kept in memory per server instance. For strict limits, back

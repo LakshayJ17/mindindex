@@ -71,9 +71,12 @@ export async function proxy(request) {
     return NextResponse.redirect(new URL("/chat", request.url));
   }
 
-  // Remember the last workspace opened. It's only a preference: pages check
-  // membership before using it.
-  const workspace = userId && WORKSPACE_PATH.exec(pathname)?.[1];
+  // Remember the last workspace opened, but only for navigation within the site:
+  // a link from another site mustn't decide where your next upload goes. Pages
+  // still check membership before using it.
+  const site = request.headers.get("sec-fetch-site");
+  const fromThisSite = site === "same-origin" || site === "none";
+  const workspace = userId && fromThisSite && WORKSPACE_PATH.exec(pathname)?.[1];
   if (workspace && request.cookies.get(WORKSPACE_COOKIE)?.value !== workspace) {
     response.cookies.set(WORKSPACE_COOKIE, workspace.toLowerCase(), {
       path: "/",

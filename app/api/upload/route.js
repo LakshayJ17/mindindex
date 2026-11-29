@@ -5,6 +5,7 @@ import {
   ACCEPTED_EXTENSIONS,
   DEFAULT_PROJECT,
   cleanText,
+  stripInvisible,
   MAX_UPLOAD_BYTES,
   PROJECT_COOKIE,
   getExtension,
@@ -136,6 +137,15 @@ export async function POST(req) {
     }
     documentId = doc.id;
 
+    // Count the embedding against the uploader's daily AI budget first.
+    const tokens = Math.ceil(chunks.reduce((sum, c) => sum + c.text.length, 0) / 4);
+    const { error: budgetError } = await supabase.rpc("use_ai_budget", { p_tokens: Math.max(1, tokens) });
+    if (budgetError) {
+      await supabase.from("documents").delete().eq("id", documentId);
+      if (budgetError.code === "P0001") return jsonError(budgetError.message, 429);
+      throw budgetError;
+    }
+
     const embeddings = await embedTexts(chunks.map((c) => c.text), { purpose: "document" });
 
     for (let i = 0; i < chunks.length; i += INSERT_BATCH) {
@@ -200,6 +210,6 @@ function tooLarge() {
 
 function cleanFilename(name) {
   const base = String(name).split(/[\\/]/).pop() ?? "";
-  const cleaned = cleanText(base).replace(/[\t\n]/g, " ").trim().slice(0, 160);
+  const cleaned = stripInvisible(cleanText(base)).replace(/[\t\n]/g, " ").trim().slice(0, 160);
   return cleaned || "document";
 }
