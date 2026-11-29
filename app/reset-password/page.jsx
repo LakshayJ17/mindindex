@@ -4,7 +4,7 @@ import ResetPasswordForm from "@/components/auth/ResetPasswordForm";
 import { buttonClass } from "@/components/ui";
 import { getSession } from "@/lib/supabase/server";
 
-export const metadata = { title: "Reset password" };
+export const metadata = { title: "Reset password", robots: { index: false, follow: false } };
 
 export default async function ResetPasswordPage() {
   const { user } = await getSession();

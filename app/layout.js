@@ -1,4 +1,5 @@
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/seo";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,13 +19,33 @@ const instrumentSerif = Instrument_Serif({
   style: ["normal", "italic"],
 });
 
+// The share image comes from app/opengraph-image.jsx.
 export const metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "MindIndex",
-    template: "%s · MindIndex",
+    default: SITE_TITLE,
+    template: `%s · ${SITE_NAME}`,
   },
-  description:
-    "Upload PDFs, Word documents and slide decks, then ask questions in plain language. Every answer cites the passages it came from.",
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  category: "productivity",
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    locale: "en_US",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 },
+  },
 };
 
 export const viewport = {

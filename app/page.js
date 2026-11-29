@@ -4,17 +4,21 @@ import {
   Check,
   FileSearch,
   FolderClosed,
-  Lock,
   MessageSquareQuote,
   Minus,
+  Plus,
   Upload,
+  Users,
 } from "lucide-react";
 import HeroPreview from "@/components/landing/HeroPreview";
 import Logo from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import { buttonClass } from "@/components/ui";
 import { FORMAT_LABELS } from "@/lib/constants";
+import { FAQ, homeJsonLd } from "@/lib/seo";
 import { getSession } from "@/lib/supabase/server";
+
+export const metadata = { alternates: { canonical: "/" } };
 
 const STEPS = [
   {
@@ -63,9 +67,12 @@ export default async function Home() {
       <header className="sticky top-0 z-40 border-b border-line/70 bg-bg/75 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
           <Logo />
-          <nav aria-label="Primary" className="hidden sm:block">
+          <nav aria-label="Primary" className="hidden items-center gap-6 sm:flex">
             <a href="#how-it-works" className="text-sm text-fg-muted transition-colors hover:text-fg">
               How it works
+            </a>
+            <a href="#faq" className="text-sm text-fg-muted transition-colors hover:text-fg">
+              FAQ
             </a>
           </nav>
           <div className="ml-auto flex items-center gap-2">
@@ -214,10 +221,11 @@ export default async function Home() {
             </article>
 
             <article className="rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
-              <Lock className="size-5 text-fg-muted" aria-hidden="true" />
-              <h3 className="mt-10 text-lg font-medium">Private to your account</h3>
+              <Users className="size-5 text-fg-muted" aria-hidden="true" />
+              <h3 className="mt-10 text-lg font-medium">A workspace for every team</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
-                Your projects are scoped to you. Nobody else can search or change them.
+                Roles, invite links and admin approval. Nothing is shared between workspaces, and each
+                person&apos;s chats stay private.
               </p>
             </article>
 
@@ -249,6 +257,33 @@ export default async function Home() {
             </article>
           </div>
         </section>
+        <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-20 border-t border-line">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
+            <div>
+              <p className="eyebrow">FAQ</p>
+              <h2
+                id="faq-heading"
+                className="mt-4 font-serif text-4xl leading-[1.02] tracking-[-0.015em] sm:text-6xl"
+              >
+                Questions, <em className="text-fg-muted">answered.</em>
+              </h2>
+            </div>
+            <div className="divide-y divide-line border-y border-line">
+              {FAQ.map(({ question, answer }, i) => (
+                <details key={question} open={i === 0} className="group py-1">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-4 [&::-webkit-details-marker]:hidden">
+                    <h3 className="text-[17px] font-medium">{question}</h3>
+                    <Plus
+                      className="size-4 shrink-0 text-fg-subtle transition-transform duration-200 group-open:rotate-45"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <p className="max-w-2xl pb-5 text-[15px] leading-relaxed text-fg-muted">{answer}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
         <section className="border-t border-line">
           <div className="mx-auto flex max-w-6xl flex-col items-start gap-10 px-4 py-20 sm:px-6 sm:py-28 md:flex-row md:items-end md:justify-between">
             <h2 className="font-serif text-5xl leading-[0.95] tracking-[-0.02em] sm:text-7xl">
@@ -264,9 +299,28 @@ export default async function Home() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-fg-subtle sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <Logo />
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
+            <a href="#how-it-works" className="transition-colors hover:text-fg">
+              How it works
+            </a>
+            <a href="#faq" className="transition-colors hover:text-fg">
+              FAQ
+            </a>
+            <Link href="/login?mode=signup" className="transition-colors hover:text-fg">
+              Create an account
+            </Link>
+            <Link href="/login" className="transition-colors hover:text-fg">
+              Sign in
+            </Link>
+          </nav>
           <p>© {new Date().getFullYear()} MindIndex</p>
         </div>
       </footer>
+      <script
+        type="application/ld+json"
+        // Escaping "<" keeps the JSON from closing the script tag.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(homeJsonLd()).replace(/</g, "\\u003c") }}
+      />
     </div>
   );
 }

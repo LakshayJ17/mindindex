@@ -187,6 +187,7 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 | `lib/extract-text.js`    | Text extraction with size, time and zip-bomb limits           |
 | `lib/ai.js`              | Provider selection, embeddings and streamed answers           |
 | `lib/markdown.js`        | Parser for answers, rendered by `components/chat/Markdown.jsx` |
+| `lib/seo.js`             | Site description and FAQ used by the home page, its structured data and `/llms.txt` |
 | `supabase/migrations`    | Tables, row level security, workspace functions and `match_chunks` |
 | `proxy.js`               | Refreshes the Supabase session and protects the app's pages    |
 

@@ -5,6 +5,9 @@ import { roleAtLeast } from "@/lib/constants";
 import { getSession } from "@/lib/supabase/server";
 import { getMyWorkspaces, getPendingCounts } from "@/lib/workspaces";
 
+// Everything here needs an account; keep it out of search results.
+export const metadata = { robots: { index: false, follow: false } };
+
 export default async function AppLayout({ children }) {
   const { supabase, user } = await getSession();
   if (!user) redirect("/login");

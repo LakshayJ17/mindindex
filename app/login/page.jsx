@@ -3,7 +3,8 @@ import AuthShell from "@/components/auth/AuthShell";
 import { safeRedirectPath } from "@/lib/constants";
 import { isGoogleEnabled } from "@/lib/supabase/server";
 
-export const metadata = { title: "Sign in" };
+// Crawlable but not indexed: the home page is the one to find in search.
+export const metadata = { title: "Sign in", robots: { index: false, follow: true } };
 
 const MODES = new Set(["signin", "signup", "reset"]);
 const ERRORS = new Set(["link", "google", "busy"]);
