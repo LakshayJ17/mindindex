@@ -21,7 +21,7 @@ function Citation({ num, onCite }) {
       type="button"
       onClick={() => onCite?.(num)}
       aria-label={`Show source ${num}`}
-      className="relative -top-px mx-0.5 inline-flex h-[1.15rem] min-w-[1.15rem] items-center justify-center rounded border border-line bg-surface-2 px-1 align-middle font-mono text-[10px] leading-none text-fg-muted transition-colors hover:border-accent/50 hover:text-accent"
+      className="relative -top-px mx-0.5 inline-flex select-none h-[1.15rem] min-w-[1.15rem] items-center justify-center rounded border border-line bg-surface-2 px-1 align-middle font-mono text-[10px] leading-none text-fg-muted transition-colors hover:border-accent/50 hover:text-accent"
     >
       {num}
     </button>

@@ -6,6 +6,7 @@ import Markdown from "@/components/chat/Markdown";
 import { LogoMark } from "@/components/Logo";
 import { cx } from "@/components/ui";
 import { formatLocation } from "@/lib/format";
+import { toPlainText } from "@/lib/markdown";
 
 function Message({ message, project, onRetry }) {
   if (message.role === "user") {
@@ -54,7 +55,7 @@ function AssistantMessage({ message, project, onRetry }) {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(content);
+      await navigator.clipboard.writeText(toPlainText(content));
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
