@@ -9,7 +9,7 @@ import {
   isValidProject,
   normalizeProject,
 } from "@/lib/constants";
-import { clearHistory, getHistory, saveExchange } from "@/lib/data";
+import { deleteConversation, getConversation, getHistory, saveExchange, startConversation } from "@/lib/data";
 import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { isSignedMessage, signMessage } from "@/lib/history-signature";
@@ -125,11 +125,27 @@ export async function POST(req) {
     return jsonError(`Questions can be up to ${MAX_QUERY_CHARS} characters.`, 400);
   }
 
-  const project = projectFrom(body?.project);
-  if (!project) return jsonError("That project name isn't valid.", 400);
+  const requestedProject = projectFrom(body?.project);
+  if (!requestedProject) return jsonError("That project name isn't valid.", 400);
 
   const { workspace, error: workspaceError } = await workspaceFor(supabase, user.id, body?.workspaceId);
   if (workspaceError) return workspaceError;
+
+  // A follow-up continues its conversation, which keeps its own project. A new
+  // chat gets its conversation once the documents have been searched.
+  let conversation = null;
+  if (body?.conversationId != null) {
+    try {
+      conversation = isUuid(body.conversationId) ? await getConversation(supabase, body.conversationId) : null;
+    } catch (err) {
+      console.error("CONVERSATION LOAD ERROR:", err);
+      return jsonError("Something went wrong. Please try again.", 500);
+    }
+    if (!conversation || conversation.workspaceId !== workspace.id) {
+      return jsonError("This conversation was deleted. Start a new chat.", 404);
+    }
+  }
+  const project = conversation?.project ?? requestedProject;
 
   let ai;
   try {
@@ -152,7 +168,7 @@ export async function POST(req) {
   try {
     const [[embedding], previous] = await Promise.all([
       embedTexts([query], { purpose: "query", signal: req.signal }),
-      getHistory(supabase, workspace.id, user.id, project, HISTORY_TURNS * 2).catch(() => []),
+      conversation ? getHistory(supabase, conversation.id, HISTORY_TURNS * 2).catch(() => []) : [],
     ]);
     // Only messages the server signed go back to the model; see lib/history-signature.js.
     history = trimHistory(
@@ -183,6 +199,18 @@ export async function POST(req) {
     links: linksIn(m.content),
   }));
 
+  // Created before streaming, so the browser learns its id even if the answer is stopped.
+  const isNewConversation = !conversation;
+  if (isNewConversation) {
+    try {
+      conversation = await startConversation(supabase, workspace.id, project, query);
+    } catch (err) {
+      if (err.code === "P0001") return jsonError(err.message, 409);
+      console.error("START CONVERSATION ERROR:", err);
+      return jsonError("Something went wrong. Please try again.", 500);
+    }
+  }
+
   const controller = new AbortController();
   req.signal.addEventListener("abort", () => controller.abort());
   const encoder = new TextEncoder();
@@ -198,6 +226,7 @@ export async function POST(req) {
         }
       };
 
+      send({ type: "conversation", id: conversation.id, title: conversation.title });
       send({ type: "sources", sources });
 
       let answer = "";
@@ -232,18 +261,26 @@ export async function POST(req) {
       // Save finished answers, and stopped ones flagged so they're kept out of
       // the model's context. Failed answers aren't saved.
       const stoppedByUser = !completed && controller.signal.aborted;
+      let saved = false;
       if (answer && (completed || stoppedByUser)) {
         try {
-          await saveExchange(supabase, workspace.id, project, {
+          await saveExchange(supabase, conversation, {
             question: query,
             answer: cleanText(answer).slice(0, MAX_SAVED_CHARS),
             sources,
             stopped: stoppedByUser,
             sign: (role, content) => signMessage({ ...historyScope, role, content }),
           });
+          saved = true;
         } catch (err) {
           console.error("CHAT SAVE ERROR:", err);
         }
+      }
+      // Nothing was kept, so don't leave an empty conversation in the list.
+      if (isNewConversation && !saved) {
+        await deleteConversation(supabase, conversation.id).catch((err) =>
+          console.error("EMPTY CONVERSATION CLEANUP ERROR:", err)
+        );
       }
 
       try {
@@ -265,49 +302,26 @@ export async function POST(req) {
   });
 }
 
-// Shared checks for reading or clearing one project's history.
-async function historyRequest(req, bucket, perMinute) {
-  const supabase = await createClient();
-  const user = await getUser(supabase);
-  if (!user) return { error: jsonError("Please sign in.", 401) };
-
-  const limit = rateLimit(`${bucket}:${user.id}`, { limit: perMinute, windowMs: 60_000 });
-  if (!limit.ok) return { error: tooManyRequests(limit.retryAfter) };
-
-  const params = req.nextUrl.searchParams;
-  const project = projectFrom(params.get("project"));
-  if (!project) return { error: jsonError("That project name isn't valid.", 400) };
-  const { workspace, error } = await workspaceFor(supabase, user.id, params.get("workspace"));
-  if (error) return { error };
-  return { supabase, user, workspace, project };
-}
-
-export async function GET(req) {
-  const { supabase, user, workspace, project, error } = await historyRequest(req, "history", 60);
-  if (error) return error;
-
-  try {
-    return NextResponse.json({
-      success: true,
-      messages: await getHistory(supabase, workspace.id, user.id, project),
-    });
-  } catch (err) {
-    console.error("GET HISTORY ERROR:", err);
-    return jsonError("Failed to load history.", 500);
-  }
-}
-
+// Deletes one of the caller's conversations with its messages. Row level
+// security limits it to conversations the caller started.
 export async function DELETE(req) {
   if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
 
-  const { supabase, user, workspace, project, error } = await historyRequest(req, "clear", 20);
-  if (error) return error;
+  const supabase = await createClient();
+  const user = await getUser(supabase);
+  if (!user) return jsonError("Please sign in.", 401);
+
+  const limit = rateLimit(`clear:${user.id}`, { limit: 30, windowMs: 60_000 });
+  if (!limit.ok) return tooManyRequests(limit.retryAfter);
+
+  const id = req.nextUrl.searchParams.get("conversation");
+  if (!isUuid(id)) return jsonError("Conversation not found.", 404);
 
   try {
-    await clearHistory(supabase, workspace.id, user.id, project);
+    if (!(await deleteConversation(supabase, id))) return jsonError("Conversation not found.", 404);
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error("CLEAR HISTORY ERROR:", err);
-    return jsonError("Couldn't clear this conversation. Please try again.", 500);
+    console.error("DELETE CONVERSATION ERROR:", err);
+    return jsonError("Couldn't delete this conversation. Please try again.", 500);
   }
 }

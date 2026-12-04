@@ -10,10 +10,12 @@ import {
   ChevronDown,
   FolderClosed,
   Loader2,
-  RotateCcw,
+  PanelLeft,
   Square,
+  SquarePen,
   Upload,
 } from "lucide-react";
+import Conversations from "@/components/chat/Conversations";
 import Message from "@/components/chat/Message";
 import { buttonClass, cx } from "@/components/ui";
 import { MAX_QUERY_CHARS, PROJECT_COOKIE } from "@/lib/constants";
@@ -62,14 +64,25 @@ function errorForStatus(status) {
   return "Something went wrong. Please try again.";
 }
 
-export default function ChatView({ workspaceId, canUpload, project, projects, initialMessages, loadError }) {
+export default function ChatView({
+  workspaceId,
+  canUpload,
+  project,
+  projects,
+  conversationId: openConversationId,
+  conversations: initialConversations,
+  initialMessages,
+  loadError,
+}) {
   const router = useRouter();
   const [messages, setMessages] = useState(() =>
     initialMessages.map((m, i) => ({ ...m, id: `h${i}`, status: m.stopped ? "stopped" : "done" }))
   );
+  const [conversationId, setConversationId] = useState(openConversationId);
+  const [conversations, setConversations] = useState(initialConversations);
+  const [showList, setShowList] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [notice, setNotice] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [switching, startTransition] = useTransition();
@@ -78,6 +91,9 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
   const pinnedRef = useRef(true);
+  // The open conversation, readable from async code without waiting for a render.
+  const conversationRef = useRef(openConversationId);
+  const mountedRef = useRef(true);
 
   const activeProject = projects.find((p) => p.name === project);
   const hasDocuments = projects.length > 0;
@@ -100,7 +116,39 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [input]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  // Opens a conversation (or a new chat, for null) and keeps the address bar in
+  // step without reloading the page.
+  function setCurrent(id) {
+    conversationRef.current = id;
+    setConversationId(id);
+    if (!mountedRef.current) return;
+    const params = new URLSearchParams({ project });
+    if (id) params.set("c", id);
+    window.history.replaceState(null, "", `?${params}`);
+  }
+
+  function moveToTop(id, title) {
+    setConversations((list) => {
+      const existing = list.find((c) => c.id === id);
+      return [
+        { id, title: existing?.title ?? title, updatedAt: new Date().toISOString() },
+        ...list.filter((c) => c.id !== id),
+      ];
+    });
+  }
+
+  function forgetConversation(id) {
+    setConversations((list) => list.filter((c) => c.id !== id));
+    if (conversationRef.current === id) setCurrent(null);
+  }
 
   function handleScroll() {
     const el = scrollRef.current;
@@ -126,31 +174,42 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
     setInput("");
     setBusy(true);
     setNotice("");
-    setConfirmClear(false);
     setAnnouncement(`Searching ${project}`);
     pinnedRef.current = true;
 
     const controller = new AbortController();
     abortRef.current = controller;
+    const startedIn = conversationRef.current; // null for a new chat
+    let createdId = null;
+    let received = false;
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, project, workspaceId }),
+        body: JSON.stringify({ query, project, workspaceId, conversationId: startedIn }),
         signal: controller.signal,
       });
 
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => null);
+        // Deleted elsewhere: the next question starts a new chat.
+        if (res.status === 404 && startedIn) forgetConversation(startedIn);
         throw new Error(data?.message || errorForStatus(res.status));
       }
 
       let finished = false;
       await readEvents(res.body, (event) => {
-        if (event.type === "sources") {
+        if (event.type === "conversation") {
+          if (!startedIn) {
+            createdId = event.id;
+            setCurrent(event.id);
+          }
+          moveToTop(event.id, event.title);
+        } else if (event.type === "sources") {
           updateMessage(assistantId, { sources: event.sources ?? [] });
         } else if (event.type === "delta") {
+          received = true;
           updateMessage(assistantId, (m) => ({ content: m.content + event.text, status: "streaming" }));
         } else if (event.type === "done") {
           finished = true;
@@ -163,9 +222,12 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
       updateMessage(assistantId, { status: "done" });
       setAnnouncement("Answer ready");
     } catch (err) {
+      // The server keeps a new chat only if some of the answer arrived and it
+      // wasn't an error, so drop it from the list otherwise.
       if (controller.signal.aborted) {
         updateMessage(assistantId, (m) => ({ status: m.content ? "stopped" : "cancelled" }));
         setAnnouncement("Stopped");
+        if (createdId && !received) forgetConversation(createdId);
       } else {
         updateMessage(assistantId, {
           status: "error",
@@ -173,6 +235,7 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
           query,
         });
         setAnnouncement("The answer failed");
+        if (createdId) forgetConversation(createdId);
       }
     } finally {
       abortRef.current = null;
@@ -192,20 +255,35 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
     abortRef.current?.abort();
   }
 
-  async function clearConversation() {
-    setConfirmClear(false);
-    const previous = messages;
+  // Starts a new conversation; the current one stays in the list.
+  function newChat() {
+    abortRef.current?.abort();
     setMessages([]);
+    setNotice("");
+    setShowList(false);
+    setCurrent(null);
+    textareaRef.current?.focus();
+  }
+
+  function selectConversation(id) {
+    setShowList(false);
+    if (id === conversationRef.current) return;
+    abortRef.current?.abort();
+    startTransition(() =>
+      router.push(`/w/${workspaceId}/chat?project=${encodeURIComponent(project)}&c=${id}`)
+    );
+  }
+
+  async function removeConversation(id) {
+    const previous = conversations;
+    setConversations((list) => list.filter((c) => c.id !== id));
+    if (id === conversationRef.current) newChat();
     try {
-      const params = new URLSearchParams({ workspace: workspaceId, project });
-      const res = await fetch(`/api/chat?${params}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error();
-      textareaRef.current?.focus();
+      const res = await fetch(`/api/chat?conversation=${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error();
     } catch {
-      setMessages(previous);
-      setNotice("Couldn't clear this conversation. Please try again.");
+      setConversations(previous);
+      setNotice("Couldn't delete that conversation. Please try again.");
     }
   }
 
@@ -224,163 +302,176 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
     }
   }
 
-  return (
-    <div className="flex h-[calc(100dvh-3.5rem)] flex-col">
-      <div className="border-b border-line">
-        <div className="mx-auto flex h-12 max-w-3xl items-center gap-3 px-4 sm:px-6">
-          {hasDocuments && (
-            <ProjectPicker
-              projects={projects}
-              value={project}
-              onChange={switchProject}
-              pending={switching}
-            />
-          )}
-          {activeProject && (
-            <span className="hidden font-mono text-xs text-fg-subtle sm:inline">
-              {pluralize(activeProject.count, "document")}
-            </span>
-          )}
+  const list = (
+    <Conversations
+      conversations={conversations}
+      currentId={conversationId}
+      onSelect={selectConversation}
+      onNew={newChat}
+      onDelete={removeConversation}
+      className="h-full"
+    />
+  );
 
-          <div className="ml-auto flex items-center gap-1">
-            {messages.length > 0 &&
-              (confirmClear ? (
-                <>
-                  <span className="mr-1 hidden text-xs text-fg-muted sm:inline">
-                    Clear this conversation?
-                  </span>
-                  <button
-                    type="button"
-                    onClick={clearConversation}
-                    className="h-8 rounded-md bg-danger/15 px-2.5 text-xs font-medium text-danger transition-colors hover:bg-danger/25"
-                  >
-                    Clear
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="h-8 rounded-md px-2.5 text-xs text-fg-muted transition-colors hover:text-fg"
-                  >
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(true)}
-                  disabled={busy}
-                  className={buttonClass({ variant: "ghost", size: "sm" })}
-                >
-                  <RotateCcw className="size-3.5" aria-hidden="true" />
-                  New chat
-                </button>
-              ))}
-          </div>
-        </div>
-      </div>
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className={cx(
-          "flex-1 overflow-y-auto overscroll-contain transition-opacity",
-          switching && "opacity-50"
-        )}
-      >
-        <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-8 sm:px-6 sm:py-10">
-          {messages.length === 0 ? (
-            <EmptyState
-              workspaceId={workspaceId}
-              canUpload={canUpload}
-              hasDocuments={hasDocuments}
-              loadError={loadError}
-              project={project}
-              count={activeProject?.count ?? 0}
-              onPick={send}
-            />
-          ) : (
-            <div className="space-y-8">
-              {messages.map((m) => (
-                <Message key={m.id} message={m} project={project} onRetry={retry} />
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-      <p className="sr-only" aria-live="polite">
-        {announcement}
-      </p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(input);
-        }}
-        className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2 sm:px-6 sm:pb-6"
-      >
-        {notice && (
-          <p role="alert" className="mb-2 text-sm text-danger">
-            {notice}
-          </p>
-        )}
-        <div className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 pl-4 shadow-[0_8px_32px_-12px_rgb(0_0_0/0.6)] transition-colors focus-within:border-fg-subtle/70">
-          <label htmlFor="chat-input" className="sr-only">
-            Ask a question about {project}
-          </label>
-          <textarea
-            id="chat-input"
-            ref={textareaRef}
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            maxLength={MAX_QUERY_CHARS}
-            autoFocus={hasDocuments}
-            disabled={!hasDocuments}
-            placeholder={
-              hasDocuments ? `Ask about ${project}…` : "Upload a document to start asking questions"
-            }
-            className="max-h-[200px] min-h-10 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 placeholder:text-fg-subtle focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed"
+  return (
+    <div className="flex h-[calc(100dvh-3.5rem)]">
+      <aside className="hidden w-64 shrink-0 border-r border-line bg-bg-raised lg:block">{list}</aside>
+      {showList && (
+        <div
+          className="fixed inset-x-0 bottom-0 top-14 z-30 lg:hidden"
+          onKeyDown={(e) => e.key === "Escape" && setShowList(false)}
+        >
+          <button
+            type="button"
+            aria-label="Close conversations"
+            onClick={() => setShowList(false)}
+            className="absolute inset-0 bg-bg/70"
           />
-          {busy ? (
+          <aside className="relative h-full w-72 max-w-[85vw] animate-fade border-r border-line bg-bg-raised shadow-xl">
+            {list}
+          </aside>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="border-b border-line">
+          <div className="mx-auto flex h-12 max-w-3xl items-center gap-3 px-4 sm:px-6">
             <button
               type="button"
-              onClick={stop}
-              aria-label="Stop generating"
-              className="grid size-10 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-colors hover:bg-fg-muted"
+              onClick={() => setShowList(true)}
+              aria-label="Show conversations"
+              className="-ml-1 grid size-8 shrink-0 place-items-center rounded-md text-fg-muted transition-colors hover:bg-surface hover:text-fg lg:hidden"
             >
-              <Square className="size-3.5 fill-current" aria-hidden="true" />
+              <PanelLeft className="size-4" aria-hidden="true" />
             </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!canSend}
-              aria-label="Send"
-              className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-fg transition-[background-color,transform] hover:bg-accent-hover active:scale-95 disabled:bg-surface-2 disabled:text-fg-subtle"
-            >
-              <ArrowUp className="size-[18px]" strokeWidth={2.25} aria-hidden="true" />
-            </button>
-          )}
+            {hasDocuments && (
+              <ProjectPicker
+                projects={projects}
+                value={project}
+                onChange={switchProject}
+                pending={switching}
+              />
+            )}
+            {activeProject && (
+              <span className="hidden font-mono text-xs text-fg-subtle sm:inline">
+                {pluralize(activeProject.count, "document")}
+              </span>
+            )}
+
+            <div className="ml-auto flex items-center gap-1">
+              {messages.length > 0 && (
+                <button type="button" onClick={newChat} className={buttonClass({ variant: "ghost", size: "sm" })}>
+                  <SquarePen className="size-3.5" aria-hidden="true" />
+                  New chat
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         <div
+          ref={scrollRef}
+          onScroll={handleScroll}
           className={cx(
-            "mt-2 hidden justify-between gap-4 px-1 text-xs text-fg-subtle",
-            hasDocuments && "sm:flex"
+            "flex-1 overflow-y-auto overscroll-contain transition-opacity",
+            switching && "opacity-50"
           )}
         >
-          <span>
-            Answers come only from documents in{" "}
-            <span className="font-mono text-fg-muted">{project}</span>
-          </span>
-          {input.length > MAX_QUERY_CHARS * 0.8 ? (
-            <span className="font-mono tabular-nums">
-              {input.length}/{MAX_QUERY_CHARS}
-            </span>
-          ) : (
-            <span>
-              <Kbd>Enter</Kbd> to send · <Kbd>Shift</Kbd> + <Kbd>Enter</Kbd> for a new line
-            </span>
-          )}
+          <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-8 sm:px-6 sm:py-10">
+            {messages.length === 0 ? (
+              <EmptyState
+                workspaceId={workspaceId}
+                canUpload={canUpload}
+                hasDocuments={hasDocuments}
+                loadError={loadError}
+                project={project}
+                count={activeProject?.count ?? 0}
+                onPick={send}
+              />
+            ) : (
+              <div className="space-y-8">
+                {messages.map((m) => (
+                  <Message key={m.id} message={m} project={project} onRetry={retry} />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-      </form>
+        <p className="sr-only" aria-live="polite">
+          {announcement}
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
+          className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2 sm:px-6 sm:pb-6"
+        >
+          {notice && (
+            <p role="alert" className="mb-2 text-sm text-danger">
+              {notice}
+            </p>
+          )}
+          <div className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 pl-4 shadow-[0_8px_32px_-12px_rgb(0_0_0/0.6)] transition-colors focus-within:border-fg-subtle/70">
+            <label htmlFor="chat-input" className="sr-only">
+              Ask a question about {project}
+            </label>
+            <textarea
+              id="chat-input"
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              maxLength={MAX_QUERY_CHARS}
+              autoFocus={hasDocuments}
+              disabled={!hasDocuments}
+              placeholder={
+                hasDocuments ? `Ask about ${project}…` : "Upload a document to start asking questions"
+              }
+              className="max-h-[200px] min-h-10 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 placeholder:text-fg-subtle focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed"
+            />
+            {busy ? (
+              <button
+                type="button"
+                onClick={stop}
+                aria-label="Stop generating"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-colors hover:bg-fg-muted"
+              >
+                <Square className="size-3.5 fill-current" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!canSend}
+                aria-label="Send"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-fg transition-[background-color,transform] hover:bg-accent-hover active:scale-95 disabled:bg-surface-2 disabled:text-fg-subtle"
+              >
+                <ArrowUp className="size-[18px]" strokeWidth={2.25} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div
+            className={cx(
+              "mt-2 hidden justify-between gap-4 px-1 text-xs text-fg-subtle",
+              hasDocuments && "sm:flex"
+            )}
+          >
+            <span>
+              Answers come only from documents in{" "}
+              <span className="font-mono text-fg-muted">{project}</span>
+            </span>
+            {input.length > MAX_QUERY_CHARS * 0.8 ? (
+              <span className="font-mono tabular-nums">
+                {input.length}/{MAX_QUERY_CHARS}
+              </span>
+            ) : (
+              <span>
+                <Kbd>Enter</Kbd> to send · <Kbd>Shift</Kbd> + <Kbd>Enter</Kbd> for a new line
+              </span>
+            )}
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

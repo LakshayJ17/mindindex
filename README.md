@@ -34,8 +34,8 @@ cp .env.example .env.local   # then fill in the values
 
 Open your Supabase project's **SQL Editor** and run each file in `supabase/migrations`, oldest first:
 `20261123000000_init.sql`, then `20261128000000_rejoin_and_owner_leave.sql`, then
-`20261129000000_hardening.sql`, then `20261130000000_company_domain_join.sql`. Each file is safe to
-run again. If you use the Supabase CLI, run
+`20261129000000_hardening.sql`, then `20261130000000_company_domain_join.sql`, then
+`20261204000000_conversations.sql`. Each file is safe to run again. If you use the Supabase CLI, run
 `supabase link` and then `supabase db push` instead.
 
 The migration grants table access itself, so it works on projects created after Supabase stopped
@@ -135,8 +135,9 @@ providers, upload your documents again. The library marks the ones that need it.
 | Owner  | yes | yes | yes | yes |
 
 - **Documents** belong to the workspace and every member can search them. They stay when the person
-  who uploaded them leaves. **Chat history** is private to each person and is deleted when they leave
-  or are removed.
+  who uploaded them leaves. **Conversations** are private to each person: "New chat" starts another
+  one and earlier ones stay in the list until deleted. They're deleted when the person leaves or is
+  removed.
 - **Invites** are links (also shown as a QR code) that add a member or a viewer, never an admin. Each
   one expires after 1, 7 or 30 days, works for 1 to 100 people, and once per person. By default an
   admin approves every request; you can turn that off for an invite. Links are shown once: the
@@ -182,7 +183,7 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 | `app/(app)/join/[token]` | Accept an invite link                                         |
 | `lib/actions/workspaces.js` | Server actions that call the workspace database functions |
 | `app/api/upload`         | `POST` a file into a project                                  |
-| `app/api/chat`           | `POST` a question (streamed), `GET` history, `DELETE` to clear |
+| `app/api/chat`           | `POST` a question (streamed), `DELETE` a conversation |
 | `app/api/documents/[id]` | `DELETE` a file and its passages                              |
 | `lib/extract-text.js`    | Text extraction with size, time and zip-bomb limits           |
 | `lib/ai.js`              | Provider selection, embeddings and streamed answers           |
@@ -248,6 +249,6 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 Known limits:
 
 - Deleting a document doesn't remove the short snippets of it saved with earlier answers in people's
-  chat history. Clearing a conversation does.
+  chat history. Deleting a conversation does.
 - The app's own rate limits are kept in memory per server instance. For strict limits, back
   `rateLimit` in `lib/http.js` with Redis.

@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import ChatView from "@/components/chat/ChatView";
 import { currentEmbeddingId } from "@/lib/ai";
-import { DEFAULT_PROJECT, PROJECT_COOKIE, normalizeProject, roleAtLeast } from "@/lib/constants";
-import { getHistory, getLibrary } from "@/lib/data";
+import { DEFAULT_PROJECT, PROJECT_COOKIE, isUuid, normalizeProject, roleAtLeast } from "@/lib/constants";
+import { getConversation, getConversations, getHistory, getLibrary } from "@/lib/data";
 import { getSession } from "@/lib/supabase/server";
 import { getMembership } from "@/lib/workspaces";
 
@@ -24,28 +25,42 @@ export default async function ChatPage({ params, searchParams }) {
     loadError = true;
   }
 
-  // Prefer the project in the URL, then the last one used, then the newest.
+  // `?c=` opens one of your conversations, which decides the project.
+  let conversation = null;
+  if (isUuid(query.c)) {
+    try {
+      conversation = await getConversation(supabase, query.c);
+    } catch (err) {
+      console.error("CONVERSATION LOAD ERROR:", err);
+    }
+    if (conversation?.workspaceId !== workspace.id) conversation = null;
+  }
+
+  // Otherwise prefer the project in the URL, then the last one used, then the newest.
   const names = projects.map((p) => p.name);
   const requested =
     normalizeProject(typeof query.project === "string" ? query.project : "") ||
     normalizeProject(cookieStore.get(PROJECT_COOKIE)?.value ?? "");
   const project =
-    names.length === 0
-      ? requested || DEFAULT_PROJECT
-      : names.includes(requested)
-        ? requested
-        : names[0];
+    conversation?.project ??
+    (names.length === 0 ? requested || DEFAULT_PROJECT : names.includes(requested) ? requested : names[0]);
 
   let history = [];
+  let conversations = [];
   try {
-    history = await getHistory(supabase, workspace.id, user.id, project);
+    [history, conversations] = await Promise.all([
+      conversation ? getHistory(supabase, conversation.id) : [],
+      getConversations(supabase, workspace.id, user.id, project),
+    ]);
   } catch (err) {
     console.error("HISTORY LOAD ERROR:", err);
   }
 
   return (
     <ChatView
-      key={`${workspace.id}:${project}`}
+      // A fresh key on every visit, so opening a conversation always shows what
+      // the server just loaded rather than state left from the last one.
+      key={randomUUID()}
       workspaceId={workspace.id}
       canUpload={roleAtLeast(workspace.role, "member")}
       project={project}
@@ -53,6 +68,8 @@ export default async function ChatPage({ params, searchParams }) {
         name: p.name,
         count: p.documents.filter((d) => d.searchable).length,
       }))}
+      conversationId={conversation?.id ?? null}
+      conversations={conversations}
       initialMessages={history}
       loadError={loadError}
     />
