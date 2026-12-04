@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/constants";
 import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
 import { createClient, getUser } from "@/lib/supabase/server";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function DELETE(req, { params }) {
   if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
@@ -15,7 +14,7 @@ export async function DELETE(req, { params }) {
   if (!limit.ok) return tooManyRequests(limit.retryAfter);
 
   const { id } = await params;
-  if (!UUID.test(id)) return jsonError("Document not found.", 404);
+  if (!isUuid(id)) return jsonError("Document not found.", 404);
 
   // Row level security allows this for the uploader (if still a member or
   // above) and for workspace admins. Deleting cascades to the passages.

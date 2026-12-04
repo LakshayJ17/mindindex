@@ -29,6 +29,33 @@ const SUGGESTIONS = [
 let sequence = 0;
 const nextId = () => `m${++sequence}`;
 
+// The answer arrives as one JSON event per line (see app/api/chat/route.js).
+async function readEvents(body, onEvent) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const handleLine = (line) => {
+    if (!line.trim()) return;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return;
+    }
+    onEvent(event);
+  };
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    lines.forEach(handleLine);
+  }
+  handleLine(buffer + decoder.decode());
+}
+
 function errorForStatus(status) {
   if (status === 401) return "Your session expired. Refresh the page and sign in again.";
   if (status === 429) return "You're going a little fast. Wait a moment and try again.";
@@ -119,19 +146,8 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
         throw new Error(data?.message || errorForStatus(res.status));
       }
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
       let finished = false;
-
-      const handleLine = (line) => {
-        if (!line.trim()) return;
-        let event;
-        try {
-          event = JSON.parse(line);
-        } catch {
-          return;
-        }
+      await readEvents(res.body, (event) => {
         if (event.type === "sources") {
           updateMessage(assistantId, { sources: event.sources ?? [] });
         } else if (event.type === "delta") {
@@ -141,17 +157,7 @@ export default function ChatView({ workspaceId, canUpload, project, projects, in
         } else if (event.type === "error") {
           throw new Error(event.message);
         }
-      };
-
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        lines.forEach(handleLine);
-      }
-      handleLine(buffer + decoder.decode());
+      });
 
       if (!finished) throw new Error("The answer was cut off. Please try again.");
       updateMessage(assistantId, { status: "done" });

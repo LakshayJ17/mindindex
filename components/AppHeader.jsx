@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Library, MessageSquare, Settings } from "lucide-react";
 import { LogoMark } from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
-import WorkspaceSwitcher from "@/components/workspaces/WorkspaceSwitcher";
+import WorkspaceSwitcher from "@/components/WorkspaceSwitcher";
 import { cx } from "@/components/ui";
 
 const TABS = [

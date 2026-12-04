@@ -17,7 +17,7 @@ owner can also let anyone with a verified email at their company's domain join w
 | App            | Next.js 16 (App Router), React 19, Tailwind CSS 4         |
 | Auth, database | Supabase (Auth, Postgres, pgvector)                       |
 | Embeddings/LLM | OpenAI or Google Gemini, whichever key is set             |
-| Parsing        | `unpdf` for PDF, `fflate` plus a small XML reader for DOCX/PPTX |
+| Parsing        | `unpdf` for PDF, a small built-in ZIP and XML reader for DOCX/PPTX |
 
 ## Setup
 

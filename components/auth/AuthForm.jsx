@@ -41,7 +41,7 @@ export function Field({ label, id, hint, action, children }) {
   );
 }
 
-export const inputClass =
+const inputClass =
   "h-11 w-full rounded-lg border border-line-strong bg-bg px-3 text-[15px] placeholder:text-fg-subtle/80 transition-colors hover:border-fg-subtle/50 focus:border-fg-subtle focus:outline-none focus-visible:outline-none";
 
 export function PasswordInput({ id, name, autoComplete }) {

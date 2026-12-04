@@ -98,6 +98,12 @@ export default function UploadForm({ workspaceId, projects }) {
     body.set("project", slug);
     body.set("workspaceId", workspaceId);
 
+    const fail = (message) => {
+      setPhase("error");
+      setResult({ ok: false, message });
+      toast({ tone: "error", title: "Upload didn't finish", description: message });
+    };
+
     try {
       const { status, data } = await postWithProgress("/api/upload", body, (value) => {
         setProgress(value);
@@ -118,16 +124,10 @@ export default function UploadForm({ workspaceId, projects }) {
           },
         });
       } else {
-        const message = data?.message || errorForStatus(status);
-        setPhase("error");
-        setResult({ ok: false, message });
-        toast({ tone: "error", title: "Upload didn't finish", description: message });
+        fail(data?.message || errorForStatus(status));
       }
     } catch {
-      const message = "Upload failed. Check your connection and try again.";
-      setPhase("error");
-      setResult({ ok: false, message });
-      toast({ tone: "error", title: "Upload didn't finish", description: message });
+      fail("Upload failed. Check your connection and try again.");
     }
   }
 

@@ -265,22 +265,26 @@ export async function POST(req) {
   });
 }
 
-export async function GET(req) {
+// Shared checks for reading or clearing one project's history.
+async function historyRequest(req, bucket, perMinute) {
   const supabase = await createClient();
   const user = await getUser(supabase);
-  if (!user) return jsonError("Please sign in.", 401);
+  if (!user) return { error: jsonError("Please sign in.", 401) };
 
-  const limit = rateLimit(`history:${user.id}`, { limit: 60, windowMs: 60_000 });
-  if (!limit.ok) return tooManyRequests(limit.retryAfter);
+  const limit = rateLimit(`${bucket}:${user.id}`, { limit: perMinute, windowMs: 60_000 });
+  if (!limit.ok) return { error: tooManyRequests(limit.retryAfter) };
 
-  const project = projectFrom(req.nextUrl.searchParams.get("project"));
-  if (!project) return jsonError("That project name isn't valid.", 400);
-  const { workspace, error: workspaceError } = await workspaceFor(
-    supabase,
-    user.id,
-    req.nextUrl.searchParams.get("workspace")
-  );
-  if (workspaceError) return workspaceError;
+  const params = req.nextUrl.searchParams;
+  const project = projectFrom(params.get("project"));
+  if (!project) return { error: jsonError("That project name isn't valid.", 400) };
+  const { workspace, error } = await workspaceFor(supabase, user.id, params.get("workspace"));
+  if (error) return { error };
+  return { supabase, user, workspace, project };
+}
+
+export async function GET(req) {
+  const { supabase, user, workspace, project, error } = await historyRequest(req, "history", 60);
+  if (error) return error;
 
   try {
     return NextResponse.json({
@@ -296,21 +300,8 @@ export async function GET(req) {
 export async function DELETE(req) {
   if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
 
-  const supabase = await createClient();
-  const user = await getUser(supabase);
-  if (!user) return jsonError("Please sign in.", 401);
-
-  const limit = rateLimit(`clear:${user.id}`, { limit: 20, windowMs: 60_000 });
-  if (!limit.ok) return tooManyRequests(limit.retryAfter);
-
-  const project = projectFrom(req.nextUrl.searchParams.get("project"));
-  if (!project) return jsonError("That project name isn't valid.", 400);
-  const { workspace, error: workspaceError } = await workspaceFor(
-    supabase,
-    user.id,
-    req.nextUrl.searchParams.get("workspace")
-  );
-  if (workspaceError) return workspaceError;
+  const { supabase, user, workspace, project, error } = await historyRequest(req, "clear", 20);
+  if (error) return error;
 
   try {
     await clearHistory(supabase, workspace.id, user.id, project);
