@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LogOut } from "lucide-react";
+import Link from "next/link";
+import { LogOut, ShieldCheck } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { cx } from "@/components/ui";
 
-export default function UserMenu({ email }) {
+export default function UserMenu({ email, isAdmin = false }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
@@ -56,6 +57,17 @@ export default function UserMenu({ email }) {
             {email}
           </p>
           <div className="my-1 h-px bg-line" />
+          {isAdmin && (
+            <Link
+              href="/admin"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              Admin dashboard
+            </Link>
+          )}
           <form action={signOut}>
             <button
               type="submit"

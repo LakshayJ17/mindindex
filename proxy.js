@@ -48,6 +48,18 @@ export async function proxy(request) {
 
   const { pathname, search } = request.nextUrl;
 
+  // The admin area answers everyone else exactly like a page that doesn't
+  // exist: the same 404 page, headers and markup, and no sign-in redirect.
+  // "/_404" matches no route, so it renders the ordinary not-found page.
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    let admin = false;
+    if (userId) {
+      const { data, error } = await supabase.rpc("is_platform_admin");
+      admin = !error && data === true;
+    }
+    if (!admin) return NextResponse.rewrite(new URL("/_404", request.url));
+  }
+
   if (!userId && isProtected(pathname)) {
     const login = new URL("/login", request.url);
     const invite = INVITE_PATH.exec(pathname)?.[1];

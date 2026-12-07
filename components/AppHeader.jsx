@@ -16,7 +16,7 @@ const TABS = [
 
 const WORKSPACE_PATH = /^\/w\/([0-9a-f-]{36})(?:\/([a-z]+))?/i;
 
-export default function AppHeader({ email, workspaces }) {
+export default function AppHeader({ email, workspaces, isAdmin }) {
   const pathname = usePathname();
   const match = WORKSPACE_PATH.exec(pathname);
   const current = match ? (workspaces.find((w) => w.id === match[1]) ?? null) : null;
@@ -68,7 +68,7 @@ export default function AppHeader({ email, workspaces }) {
         )}
 
         <div className="ml-auto shrink-0">
-          <UserMenu email={email} />
+          <UserMenu email={email} isAdmin={isAdmin} />
         </div>
       </div>
     </header>

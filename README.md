@@ -35,7 +35,8 @@ cp .env.example .env.local   # then fill in the values
 Open your Supabase project's **SQL Editor** and run each file in `supabase/migrations`, oldest first:
 `20261123000000_init.sql`, then `20261128000000_rejoin_and_owner_leave.sql`, then
 `20261129000000_hardening.sql`, then `20261130000000_company_domain_join.sql`, then
-`20261204000000_conversations.sql`. Each file is safe to run again. If you use the Supabase CLI, run
+`20261204000000_conversations.sql`, then `20261207000000_admin_dashboard.sql`. Each file is safe to
+run again. If you use the Supabase CLI, run
 `supabase link` and then `supabase db push` instead.
 
 The migration grants table access itself, so it works on projects created after Supabase stopped
@@ -161,6 +162,22 @@ providers, upload your documents again. The library marks the ones that need it.
   workspace, has 3 uploads in progress at a time, adds up to 30,000 passages in all and 100 documents
   an hour. Change the numbers in the migrations.
 
+## Admin dashboard
+
+`/admin` shows app-wide numbers (users, active users, questions, AI tokens, documents, 30-day
+charts, busiest workspaces, stuck uploads) and support tools: find a user or workspace, confirm an
+email, reset someone's daily AI usage, ban or unban, delete an account or a workspace. Admins see
+counts, emails and file names, never chat text or document contents. Every action is logged.
+
+Make yourself an admin once, in the Supabase SQL Editor:
+
+```sql
+insert into private.platform_admins (user_id)
+select id from auth.users where email = 'you@example.com';
+```
+
+An **Admin dashboard** link then appears in your account menu.
+
 ## How it works
 
 ```
@@ -191,6 +208,8 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
 | `lib/seo.js`             | Site description and FAQ used by the home page, its structured data and `/llms.txt` |
 | `public/873159c9129c742f58103adb26ba80c9.txt` | IndexNow key, so Bing and other engines can be told when pages change |
 | `supabase/migrations`    | Tables, row level security, workspace functions and `match_chunks` |
+| `app/admin`              | Admin dashboard: overview, users, workspaces                  |
+| `lib/actions/admin.js`   | Server actions that call the admin database functions         |
 | `proxy.js`               | Refreshes the Supabase session and protects the app's pages    |
 
 ## Security
@@ -202,6 +221,11 @@ Ask     /api/chat     embed the question, find the 6 closest passages in the pro
   direct write access. They change only through functions in the migration, and each one checks the
   caller's role itself, since anyone signed in can call the Supabase API directly. Invites can't grant
   admin, nobody can change their own role, and only the owner manages admins.
+- **The admin dashboard is locked in the database and hidden.** Admins are listed in a private
+  table, and every admin function checks it, so calling the API directly gets nothing. Admin tools
+  also need a sign-in from the last 12 hours, and admins can't ban or delete other admins. Everyone
+  else, signed in or not, gets the site's ordinary 404 at `/admin`. It isn't in `robots.txt` or the
+  sitemap, because listing it there would announce it, and its pages carry a noindex tag.
 - **Company email join trusts Supabase's email confirmation.** The database checks the address's
   domain and that Supabase has confirmed it. Keep **Confirm email** on (Authentication > Sign In /
   Providers > Email); without it, anyone could sign up with a colleague's address and join.

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
 import ToastProvider from "@/components/Toaster";
+import { isPlatformAdmin } from "@/lib/admin";
 import { roleAtLeast } from "@/lib/constants";
 import { getSession } from "@/lib/supabase/server";
 import { getMyWorkspaces, getPendingCounts } from "@/lib/workspaces";
@@ -13,6 +14,8 @@ export default async function AppLayout({ children }) {
   if (!user) redirect("/login");
 
   let workspaces = [];
+  // Never throws: false for everyone but MindIndex admins.
+  const adminCheck = isPlatformAdmin(supabase);
   try {
     // Both at once: each is a round trip to the database.
     const [mine, pending] = await Promise.all([
@@ -36,7 +39,7 @@ export default async function AppLayout({ children }) {
         >
           Skip to content
         </a>
-        <AppHeader email={user.email} workspaces={workspaces} />
+        <AppHeader email={user.email} workspaces={workspaces} isAdmin={await adminCheck} />
         <main id="main" className="flex flex-1 flex-col">
           {children}
         </main>
