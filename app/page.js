@@ -16,7 +16,8 @@ import Logo from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import { buttonClass } from "@/components/ui";
 import { FORMAT_LABELS } from "@/lib/constants";
-import { FAQ, homeJsonLd } from "@/lib/seo";
+import { renderSVG } from "uqr";
+import { FAQ, SITE_URL, homeJsonLd } from "@/lib/seo";
 import { getSession } from "@/lib/supabase/server";
 
 export const metadata = { alternates: { canonical: "/" } };
@@ -50,6 +51,12 @@ const AFTER = [
   "Get an answer in seconds, with the passages that back it up.",
   "Every claim points to a source, so stale versions get caught.",
 ];
+
+// An example invite QR for the landing page. It opens the home page, so
+// scanning it never leads to a fake or expired invite.
+const EXAMPLE_QR = `data:image/svg+xml;base64,${Buffer.from(
+  renderSVG(SITE_URL, { ecc: "M", border: 2 })
+).toString("base64")}`;
 
 const CONVERSATIONS = [
   { title: "How many leave days carry over?", when: "Today" },
@@ -227,7 +234,7 @@ export default async function Home() {
               </div>
             </article>
 
-            <article className="rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
+            <article className="flex flex-col rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
               <Users className="size-5 text-fg-muted" aria-hidden="true" />
               <h3 className="mt-10 text-lg font-medium">A workspace for every team</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
@@ -235,6 +242,20 @@ export default async function Home() {
                 activity log shows admins who did what. Nothing is shared between workspaces, and each person&apos;s
                 chats stay private.
               </p>
+              <div className="mt-6 flex items-center gap-4 rounded-xl border border-line bg-bg p-3 md:mt-auto">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a small inline SVG data URL */}
+                <img
+                  src={EXAMPLE_QR}
+                  alt="Example invite QR code"
+                  width={72}
+                  height={72}
+                  className="size-18 shrink-0 rounded-md bg-white"
+                />
+                <div className="min-w-0 text-sm">
+                  <p className="text-fg">Join Acme as a member</p>
+                  <p className="mt-1 font-mono text-xs text-fg-subtle">Expires in 7 days · needs approval</p>
+                </div>
+              </div>
             </article>
 
             <article className="rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
