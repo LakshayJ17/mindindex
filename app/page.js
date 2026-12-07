@@ -4,6 +4,7 @@ import {
   Check,
   FileSearch,
   FolderClosed,
+  History,
   MessageSquareQuote,
   Minus,
   Plus,
@@ -48,6 +49,12 @@ const AFTER = [
   "Ask one question across every file in a project.",
   "Get an answer in seconds, with the passages that back it up.",
   "Every claim points to a source, so stale versions get caught.",
+];
+
+const CONVERSATIONS = [
+  { title: "How many leave days carry over?", when: "Today" },
+  { title: "Refund window for annual plans", when: "Yesterday" },
+  { title: "Onboarding checklist for contractors", when: "Mon" },
 ];
 
 function GetStarted({ signedIn, size = "lg" }) {
@@ -207,7 +214,7 @@ export default async function Home() {
                 <h3 className="text-lg font-medium">Grounded, not guessed</h3>
                 <p className="mt-2 max-w-md text-[15px] leading-relaxed text-fg-muted">
                   Answers come only from your documents. When the answer isn&apos;t there, MindIndex says so instead
-                  of making something up.
+                  of making something up. Click any citation to read the exact passage it came from.
                 </p>
               </div>
               <div className="rounded-xl border border-line bg-bg p-4 text-sm leading-relaxed text-fg-muted">
@@ -224,8 +231,9 @@ export default async function Home() {
               <Users className="size-5 text-fg-muted" aria-hidden="true" />
               <h3 className="mt-10 text-lg font-medium">A workspace for every team</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
-                Roles, invite links and admin approval. Nothing is shared between workspaces, and each
-                person&apos;s chats stay private.
+                Roles, invite links and QR codes with admin approval, or joining with a verified company email. An
+                activity log shows admins who did what. Nothing is shared between workspaces, and each person&apos;s
+                chats stay private.
               </p>
             </article>
 
@@ -251,6 +259,34 @@ export default async function Home() {
                     className="rounded-lg border border-line bg-bg px-3 py-1.5 font-mono text-xs text-fg-muted"
                   >
                     .{format.toLowerCase()}
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article className="flex min-w-0 flex-col gap-8 rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-6 md:flex-row md:items-end md:justify-between">
+              <div className="max-w-md">
+                <History className="size-5 text-fg-muted" aria-hidden="true" />
+                <h3 className="mt-10 text-lg font-medium">Conversations you can come back to</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
+                  Every chat is saved in a sidebar, ready to reopen or delete. Ask follow-ups like &ldquo;and for
+                  part-timers?&rdquo; and it remembers the conversation. Answers appear as they&apos;re written, Stop
+                  ends one early, and Copy gives clean text without the citation markers.
+                </p>
+              </div>
+              <ul
+                className="w-full max-w-sm space-y-1 rounded-xl border border-line bg-bg p-2 text-sm"
+                aria-label="Example of saved conversations"
+              >
+                {CONVERSATIONS.map(({ title, when }, i) => (
+                  <li
+                    key={title}
+                    className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2 ${
+                      i === 0 ? "bg-bg-raised text-fg" : "text-fg-muted"
+                    }`}
+                  >
+                    <span className="truncate">{title}</span>
+                    <span className="shrink-0 font-mono text-xs text-fg-subtle">{when}</span>
                   </li>
                 ))}
               </ul>
