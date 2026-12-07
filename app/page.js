@@ -16,8 +16,7 @@ import Logo from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import { buttonClass } from "@/components/ui";
 import { FORMAT_LABELS } from "@/lib/constants";
-import { renderSVG } from "uqr";
-import { FAQ, SITE_URL, homeJsonLd } from "@/lib/seo";
+import { FAQ, homeJsonLd } from "@/lib/seo";
 import { getSession } from "@/lib/supabase/server";
 
 export const metadata = { alternates: { canonical: "/" } };
@@ -52,11 +51,22 @@ const AFTER = [
   "Every claim points to a source, so stale versions get caught.",
 ];
 
-// An example invite QR for the landing page. It opens the home page, so
-// scanning it never leads to a fake or expired invite.
-const EXAMPLE_QR = `data:image/svg+xml;base64,${Buffer.from(
-  renderSVG(SITE_URL, { ecc: "M", border: 2 })
-).toString("base64")}`;
+// A drawn QR shape for the team card. It is decoration, not a real code.
+const QR_ROWS = [
+  "1111101011111",
+  "1000100110001",
+  "1010111010101",
+  "1000101110001",
+  "1111101011111",
+  "0000001000000",
+  "1011101101101",
+  "0000001101101",
+  "1111101011101",
+  "1000100110010",
+  "1010101101011",
+  "1000100101100",
+  "1111101100111",
+];
 
 const CONVERSATIONS = [
   { title: "How many leave days carry over?", when: "Today" },
@@ -243,17 +253,21 @@ export default async function Home() {
                 chats stay private.
               </p>
               <div className="mt-6 flex items-center gap-4 rounded-xl border border-line bg-bg p-3 md:mt-auto">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a small inline SVG data URL */}
-                <img
-                  src={EXAMPLE_QR}
-                  alt="Example invite QR code"
-                  width={72}
-                  height={72}
-                  className="size-18 shrink-0 rounded-md bg-white"
-                />
+                <svg
+                  viewBox="-1 -1 15 15"
+                  className="size-16 shrink-0 rounded-md bg-white text-black"
+                  shapeRendering="crispEdges"
+                  aria-hidden="true"
+                >
+                  {QR_ROWS.flatMap((row, y) =>
+                    [...row].map((cell, x) =>
+                      cell === "1" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="currentColor" /> : null
+                    )
+                  )}
+                </svg>
                 <div className="min-w-0 text-sm">
-                  <p className="text-fg">Join Acme as a member</p>
-                  <p className="mt-1 font-mono text-xs text-fg-subtle">Expires in 7 days · needs approval</p>
+                  <p className="text-fg">Invite with a link or QR code</p>
+                  <p className="mt-1 font-mono text-xs text-fg-subtle">Expires in 1, 7 or 30 days · optional approval</p>
                 </div>
               </div>
             </article>
