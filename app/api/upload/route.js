@@ -15,8 +15,7 @@ import {
   roleAtLeast,
 } from "@/lib/constants";
 import { ExtractionError, extractSections } from "@/lib/extract-text";
-import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
-import { createClient, getUser } from "@/lib/supabase/server";
+import { Refused, caller, errorResponse, refusedOr } from "@/lib/http";
 import { getMembership } from "@/lib/workspaces";
 
 // Embedding a large file on a rate-limited plan can take a few minutes.
@@ -26,32 +25,15 @@ const MAX_CHUNKS = 2000;
 const INSERT_BATCH = 50;
 const MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
 
-// A refusal with a message written for people. The steps below throw it, and
-// POST turns it into a response.
-class Refused extends Error {
-  constructor(message, status) {
-    super(message);
-    this.status = status;
-  }
-}
-
-// Database functions raise P0001 with a message meant for people.
-function refusedOr(error, status) {
-  return error.code === "P0001" ? new Refused(error.message, status) : error;
-}
-
 // Checks, read the file, then index it. Every failure ends up in the one catch.
 export async function POST(req) {
-  if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
-
-  const supabase = await createClient();
-  const user = await getUser(supabase);
-  if (!user) return jsonError("Please sign in to upload files.", 401);
-
-  const limit = rateLimit(`upload:${user.id}`, { limit: 15, windowMs: 10 * 60_000 });
-  if (!limit.ok) return tooManyRequests(limit.retryAfter);
-
   try {
+    const { supabase, user } = await caller(req, {
+      action: "upload",
+      signIn: "Please sign in to upload files.",
+      limit: 15,
+      windowMs: 10 * 60_000,
+    });
     const upload = await readUpload(req, supabase, user.id);
     const chunks = await splitIntoChunks(upload.file, upload.extension);
     await indexDocument(supabase, upload, chunks);
@@ -71,19 +53,21 @@ export async function POST(req) {
     });
     return res;
   } catch (err) {
-    if (err instanceof Refused) return jsonError(err.message, err.status);
-    if (err instanceof ExtractionError) return jsonError(err.message, 422);
-    console.error("UPLOAD ERROR:", err);
-    if (isProviderLimit(err)) {
-      return jsonError(
-        err.daily
-          ? "The AI provider's daily limit is used up, so this file couldn't be indexed. Try again tomorrow, or raise the limit by turning on billing for your AI key."
-          : "The AI provider is busy right now. Wait a minute and try again, or upload a smaller file.",
-        429
-      );
-    }
-    return jsonError("Something went wrong while indexing your file. Please try again.", 500);
+    return errorResponse(refusal(err), "UPLOAD ERROR:", "Something went wrong while indexing your file. Please try again.");
   }
+}
+
+// Reading and AI-limit failures have messages for people too.
+function refusal(err) {
+  if (err instanceof ExtractionError) return new Refused(err.message, 422);
+  if (err instanceof Refused || !isProviderLimit(err)) return err;
+  console.error("UPLOAD ERROR:", err);
+  return new Refused(
+    err.daily
+      ? "The AI provider's daily limit is used up, so this file couldn't be indexed. Try again tomorrow, or raise the limit by turning on billing for your AI key."
+      : "The AI provider is busy right now. Wait a minute and try again, or upload a smaller file.",
+    429
+  );
 }
 
 // Every check that runs before any AI call or database write.

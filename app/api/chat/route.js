@@ -10,8 +10,7 @@ import {
   normalizeProject,
 } from "@/lib/constants";
 import { deleteConversation, getConversation, getHistory, saveExchange, startConversation } from "@/lib/data";
-import { isSameOrigin, jsonError, rateLimit, tooManyRequests } from "@/lib/http";
-import { createClient, getUser } from "@/lib/supabase/server";
+import { Refused, caller, errorResponse, refusedOr } from "@/lib/http";
 import { isSignedMessage, signMessage } from "@/lib/history-signature";
 import { getMembership } from "@/lib/workspaces";
 
@@ -49,12 +48,17 @@ Rules:
 function userPrompt(tag, query, matches) {
   const passages = matches
     .map((m, i) => {
-      const where = m.page ? `, page ${m.page}` : m.slide ? `, slide ${m.slide}` : "";
       // The tag is random per request, so document text can't close it early.
-      return `[${i + 1}] (${m.filename}${where})\n${m.content.replaceAll(tag, "")}`;
+      return `[${i + 1}] (${m.filename}${where(m)})\n${m.content.replaceAll(tag, "")}`;
     })
     .join("\n\n");
   return `<${tag}>\n${passages}\n</${tag}>\n\nQuestion: ${query}`;
+}
+
+function where(match) {
+  if (match.page) return `, page ${match.page}`;
+  if (match.slide) return `, slide ${match.slide}`;
+  return "";
 }
 
 // URLs that appear in a passage. Answers may only link to these (see Markdown.jsx).
@@ -84,112 +88,104 @@ function trimHistory(messages) {
   return kept;
 }
 
-// Resolves the workspace and checks the caller belongs to it. Row level
-// security enforces the same thing on every query below.
-async function workspaceFor(supabase, userId, value) {
-  if (!isUuid(value)) return { error: jsonError("Choose a workspace first.", 400) };
-  try {
-    const membership = await getMembership(supabase, userId, value);
-    return membership ? { workspace: membership } : { error: jsonError("Workspace not found.", 404) };
-  } catch (err) {
-    console.error("CHAT MEMBERSHIP ERROR:", err);
-    return { error: jsonError("Something went wrong. Please try again.", 500) };
-  }
-}
+// Every check before any AI call, in order. Each failure throws Refused.
+async function readQuestion(req, supabase, userId) {
+  const body =
+    (await req.json().catch(() => {
+      throw new Refused("Invalid request.", 400);
+    })) ?? {};
 
-function projectFrom(value) {
-  const project = normalizeProject(typeof value === "string" ? value : "") || DEFAULT_PROJECT;
-  return isValidProject(project) ? project : null;
-}
+  const query = typeof body.query === "string" ? cleanText(body.query).trim() : "";
+  if (!query) throw new Refused("Type a question first.", 400);
+  if (query.length > MAX_QUERY_CHARS) throw new Refused(`Questions can be up to ${MAX_QUERY_CHARS} characters.`, 400);
 
-export async function POST(req) {
-  if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
+  const project = normalizeProject(typeof body.project === "string" ? body.project : "") || DEFAULT_PROJECT;
+  if (!isValidProject(project)) throw new Refused("That project name isn't valid.", 400);
 
-  const supabase = await createClient();
-  const user = await getUser(supabase);
-  if (!user) return jsonError("Please sign in to chat.", 401);
-
-  const limit = rateLimit(`chat:${user.id}`, { limit: 20, windowMs: 60_000 });
-  if (!limit.ok) return tooManyRequests(limit.retryAfter);
-
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return jsonError("Invalid request.", 400);
-  }
-
-  const query = typeof body?.query === "string" ? cleanText(body.query).trim() : "";
-  if (!query) return jsonError("Type a question first.", 400);
-  if (query.length > MAX_QUERY_CHARS) {
-    return jsonError(`Questions can be up to ${MAX_QUERY_CHARS} characters.`, 400);
-  }
-
-  const requestedProject = projectFrom(body?.project);
-  if (!requestedProject) return jsonError("That project name isn't valid.", 400);
-
-  const { workspace, error: workspaceError } = await workspaceFor(supabase, user.id, body?.workspaceId);
-  if (workspaceError) return workspaceError;
+  // Row level security enforces membership on every query below too.
+  if (!isUuid(body.workspaceId)) throw new Refused("Choose a workspace first.", 400);
+  const workspace = await getMembership(supabase, userId, body.workspaceId);
+  if (!workspace) throw new Refused("Workspace not found.", 404);
 
   // A follow-up continues its conversation, which keeps its own project. A new
   // chat gets its conversation once the documents have been searched.
-  let conversation = null;
-  if (body?.conversationId != null) {
-    try {
-      conversation = isUuid(body.conversationId) ? await getConversation(supabase, body.conversationId) : null;
-    } catch (err) {
-      console.error("CONVERSATION LOAD ERROR:", err);
-      return jsonError("Something went wrong. Please try again.", 500);
-    }
-    if (!conversation || conversation.workspaceId !== workspace.id) {
-      return jsonError("This conversation was deleted. Start a new chat.", 404);
-    }
+  const id = body.conversationId;
+  const followUp = id !== undefined && id !== null;
+  const conversation = followUp && isUuid(id) ? await getConversation(supabase, id) : null;
+  if (followUp && conversation?.workspaceId !== workspace.id) {
+    throw new Refused("This conversation was deleted. Start a new chat.", 404);
   }
-  const project = conversation?.project ?? requestedProject;
+  return { query, workspace, conversation, project: conversation?.project ?? project };
+}
 
-  let ai;
+function answeringConfig() {
   try {
-    ai = aiConfig();
+    return aiConfig();
   } catch (err) {
     console.error("AI CONFIG ERROR:", err.message);
-    return jsonError("Answering isn't configured on the server yet.", 503);
+    throw new Refused("Answering isn't configured on the server yet.", 503);
   }
+}
 
-  const { error: budgetError } = await supabase.rpc("use_ai_budget", { p_tokens: QUESTION_TOKEN_ESTIMATE });
-  if (budgetError) {
-    if (budgetError.code === "P0001") return jsonError(budgetError.message, 429);
-    console.error("AI BUDGET ERROR:", budgetError);
-    return jsonError("Something went wrong. Please try again.", 500);
-  }
+// Embeds the question and finds the closest passages, plus the signed history.
+async function search(supabase, ask, signal) {
+  const { query, workspace, conversation, project, ai, scope } = ask;
+  const [[embedding], previous] = await Promise.all([
+    embedTexts([query], { purpose: "query", signal }),
+    conversation ? getHistory(supabase, conversation.id, HISTORY_TURNS * 2).catch(() => []) : [],
+  ]);
+  const { data, error } = await supabase.rpc("match_chunks", {
+    p_workspace: workspace.id,
+    query_embedding: embedding,
+    match_project: project,
+    match_model: ai.embeddingId,
+    match_count: TOP_K,
+  });
+  if (error) throw error;
+  // Only messages the server signed go back to the model; see lib/history-signature.js.
+  const signed = previous.filter((m) => !m.stopped && isSignedMessage(m, scope));
+  return { matches: data ?? [], history: trimHistory(signed.slice(-HISTORY_TURNS)) };
+}
 
-  const historyScope = { workspaceId: workspace.id, userId: user.id, project };
-  let matches;
-  let history;
+function searchRefusal(err) {
+  console.error("CHAT RETRIEVAL ERROR:", err);
+  if (isProviderLimit(err)) return new Refused(limitMessage(err), 429);
+  return new Refused("We couldn't search your documents right now. Please try again.", 500);
+}
+
+export async function POST(req) {
   try {
-    const [[embedding], previous] = await Promise.all([
-      embedTexts([query], { purpose: "query", signal: req.signal }),
-      conversation ? getHistory(supabase, conversation.id, HISTORY_TURNS * 2).catch(() => []) : [],
-    ]);
-    // Only messages the server signed go back to the model; see lib/history-signature.js.
-    history = trimHistory(
-      previous.filter((m) => !m.stopped && isSignedMessage(m, historyScope)).slice(-HISTORY_TURNS)
-    );
+    const { supabase, user } = await caller(req, { action: "chat", signIn: "Please sign in to chat.", limit: 20 });
+    const question = await readQuestion(req, supabase, user.id);
+    const ai = answeringConfig();
+    const scope = { workspaceId: question.workspace.id, userId: user.id, project: question.project };
 
-    const { data, error } = await supabase.rpc("match_chunks", {
-      p_workspace: workspace.id,
-      query_embedding: embedding,
-      match_project: project,
-      match_model: ai.embeddingId,
-      match_count: TOP_K,
+    const { error: budgetError } = await supabase.rpc("use_ai_budget", { p_tokens: QUESTION_TOKEN_ESTIMATE });
+    if (budgetError) throw refusedOr(budgetError, 429);
+
+    const found = await search(supabase, { ...question, ai, scope }, req.signal).catch((err) => {
+      throw searchRefusal(err);
     });
-    if (error) throw error;
-    matches = data ?? [];
-  } catch (err) {
-    console.error("CHAT RETRIEVAL ERROR:", err);
-    if (isProviderLimit(err)) return jsonError(limitMessage(err), 429);
-    return jsonError("We couldn't search your documents right now. Please try again.", 500);
-  }
 
+    // Created before streaming, so the browser learns its id even if the answer is stopped.
+    const isNew = !question.conversation;
+    const conversation =
+      question.conversation ??
+      (await startConversation(supabase, question.workspace.id, question.project, question.query).catch((err) => {
+        throw refusedOr(err, 409);
+      }));
+    return streamAnswer(req, supabase, { ...question, scope, conversation, isNew }, found);
+  } catch (err) {
+    return errorResponse(err, "CHAT ERROR:", "Something went wrong. Please try again.");
+  }
+}
+
+function streamAnswer(req, supabase, ask, { matches, history }) {
+  const { query, conversation } = ask;
+  const controller = new AbortController();
+  req.signal.addEventListener("abort", () => controller.abort());
+  const encoder = new TextEncoder();
+  const tag = `sources-${randomUUID().slice(0, 8)}`;
   const sources = matches.map((m, i) => ({
     num: i + 1,
     filename: m.filename,
@@ -199,92 +195,44 @@ export async function POST(req) {
     links: linksIn(m.content),
   }));
 
-  // Created before streaming, so the browser learns its id even if the answer is stopped.
-  const isNewConversation = !conversation;
-  if (isNewConversation) {
-    try {
-      conversation = await startConversation(supabase, workspace.id, project, query);
-    } catch (err) {
-      if (err.code === "P0001") return jsonError(err.message, 409);
-      console.error("START CONVERSATION ERROR:", err);
-      return jsonError("Something went wrong. Please try again.", 500);
-    }
-  }
-
-  const controller = new AbortController();
-  req.signal.addEventListener("abort", () => controller.abort());
-  const encoder = new TextEncoder();
-  const tag = `sources-${randomUUID().slice(0, 8)}`;
-
   const stream = new ReadableStream({
-    async start(streamController) {
+    async start(out) {
       const send = (event) => {
         try {
-          streamController.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          out.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         } catch {
           // The client disconnected.
         }
       };
-
       send({ type: "conversation", id: conversation.id, title: conversation.title });
       send({ type: "sources", sources });
 
+      const messages = [
+        { role: "system", content: systemPrompt(tag) },
+        ...history,
+        { role: "user", content: userPrompt(tag, query, matches) },
+      ];
+      const pieces = matches.length ? streamChat(messages, { signal: controller.signal }) : [NOT_FOUND];
       let answer = "";
       let completed = false;
       try {
-        if (matches.length === 0) {
-          answer = NOT_FOUND;
-          send({ type: "delta", text: answer });
-        } else {
-          const messages = [
-            { role: "system", content: systemPrompt(tag) },
-            ...history,
-            { role: "user", content: userPrompt(tag, query, matches) },
-          ];
-          for await (const text of streamChat(messages, { signal: controller.signal })) {
-            answer += text;
-            send({ type: "delta", text });
-          }
+        for await (const text of pieces) {
+          answer += text;
+          send({ type: "delta", text });
         }
         completed = true;
         send({ type: "done" });
       } catch (err) {
         if (!controller.signal.aborted) {
           console.error("CHAT COMPLETION ERROR:", err);
-          send({
-            type: "error",
-            message: isProviderLimit(err) ? limitMessage(err) : "The answer was interrupted. Please try again.",
-          });
+          const message = isProviderLimit(err) ? limitMessage(err) : "The answer was interrupted. Please try again.";
+          send({ type: "error", message });
         }
       }
 
-      // Save finished answers, and stopped ones flagged so they're kept out of
-      // the model's context. Failed answers aren't saved.
-      const stoppedByUser = !completed && controller.signal.aborted;
-      let saved = false;
-      if (answer && (completed || stoppedByUser)) {
-        try {
-          await saveExchange(supabase, conversation, {
-            question: query,
-            answer: cleanText(answer).slice(0, MAX_SAVED_CHARS),
-            sources,
-            stopped: stoppedByUser,
-            sign: (role, content) => signMessage({ ...historyScope, role, content }),
-          });
-          saved = true;
-        } catch (err) {
-          console.error("CHAT SAVE ERROR:", err);
-        }
-      }
-      // Nothing was kept, so don't leave an empty conversation in the list.
-      if (isNewConversation && !saved) {
-        await deleteConversation(supabase, conversation.id).catch((err) =>
-          console.error("EMPTY CONVERSATION CLEANUP ERROR:", err)
-        );
-      }
-
+      await keepAnswer(supabase, ask, { answer, sources, completed, stopped: !completed && controller.signal.aborted });
       try {
-        streamController.close();
+        out.close();
       } catch {
         // Already closed by a disconnect.
       }
@@ -295,33 +243,46 @@ export async function POST(req) {
   });
 
   return new Response(stream, {
-    headers: {
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
   });
+}
+
+// Save finished answers, and stopped ones flagged so they're kept out of the
+// model's context. Failed answers aren't saved, and a new conversation with
+// nothing saved is deleted so the list has no empty entries.
+async function keepAnswer(supabase, ask, { answer, sources, completed, stopped }) {
+  const saved =
+    Boolean(answer) &&
+    (completed || stopped) &&
+    (await saveExchange(supabase, ask.conversation, {
+      question: ask.query,
+      answer: cleanText(answer).slice(0, MAX_SAVED_CHARS),
+      sources,
+      stopped,
+      sign: (role, content) => signMessage({ ...ask.scope, role, content }),
+    }).then(
+      () => true,
+      (err) => {
+        console.error("CHAT SAVE ERROR:", err);
+        return false;
+      }
+    ));
+  if (ask.isNew && !saved) {
+    await deleteConversation(supabase, ask.conversation.id).catch((err) =>
+      console.error("EMPTY CONVERSATION CLEANUP ERROR:", err)
+    );
+  }
 }
 
 // Deletes one of the caller's conversations with its messages. Row level
 // security limits it to conversations the caller started.
 export async function DELETE(req) {
-  if (!isSameOrigin(req)) return jsonError("Cross-site requests are not allowed.", 403);
-
-  const supabase = await createClient();
-  const user = await getUser(supabase);
-  if (!user) return jsonError("Please sign in.", 401);
-
-  const limit = rateLimit(`clear:${user.id}`, { limit: 30, windowMs: 60_000 });
-  if (!limit.ok) return tooManyRequests(limit.retryAfter);
-
-  const id = req.nextUrl.searchParams.get("conversation");
-  if (!isUuid(id)) return jsonError("Conversation not found.", 404);
-
   try {
-    if (!(await deleteConversation(supabase, id))) return jsonError("Conversation not found.", 404);
+    const { supabase } = await caller(req, { action: "clear", limit: 30 });
+    const id = req.nextUrl.searchParams.get("conversation");
+    if (!isUuid(id) || !(await deleteConversation(supabase, id))) throw new Refused("Conversation not found.", 404);
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error("DELETE CONVERSATION ERROR:", err);
-    return jsonError("Couldn't delete this conversation. Please try again.", 500);
+    return errorResponse(err, "DELETE CONVERSATION ERROR:", "Couldn't delete this conversation. Please try again.");
   }
 }

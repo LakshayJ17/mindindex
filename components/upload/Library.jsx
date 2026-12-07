@@ -59,18 +59,8 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
         </p>
       )}
 
-      {loadError ? (
-        <p className="mt-6 text-sm text-fg-muted">
-          We couldn&apos;t load your library. Refresh the page to try again.
-        </p>
-      ) : total === 0 ? (
-        <div className="mt-6 rounded-xl border border-dashed border-line p-6 text-center">
-          <LibraryIcon className="mx-auto size-5 text-fg-subtle" aria-hidden="true" />
-          <p className="mt-3 text-sm text-fg-muted">Nothing here yet</p>
-          <p className="mt-1 text-[13px] text-fg-subtle">
-            Files uploaded to this workspace appear here, grouped by project.
-          </p>
-        </div>
+      {loadError || total === 0 ? (
+        <EmptyLibrary failed={loadError} />
       ) : (
         <div className="mt-5 space-y-7">
           {projects.map((project) => (
@@ -111,18 +101,7 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
                         </p>
                         <p className="font-mono text-[11px] text-fg-subtle">
                           {formatBytes(doc.size)} ·{" "}
-                          {doc.status === "processing" ? (
-                            <span className="text-accent/80">Processing</span>
-                          ) : doc.searchable ? (
-                            pluralize(doc.chunks, "passage")
-                          ) : (
-                            <span
-                              className="text-danger"
-                              title="Indexed with a different AI provider. Upload it again to search it."
-                            >
-                              Re-upload to search
-                            </span>
-                          )}{" "}
+                          <DocState doc={doc} />{" "}
                           ·{" "}
                           <LocalTime iso={doc.createdAt} format="date" />
                         </p>
@@ -131,7 +110,8 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
                         </p>
                       </div>
 
-                      {!canRemove ? null : confirmId === doc.id ? (
+                      {canRemove &&
+                        (confirmId === doc.id ? (
                         <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
@@ -158,7 +138,7 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
                         </button>
-                      )}
+                      ))}
                     </li>
                   );
                 })}
@@ -168,5 +148,34 @@ export default function Library({ workspaceId, userId, canUpload, isAdmin, uploa
         </div>
       )}
     </aside>
+  );
+}
+
+function EmptyLibrary({ failed }) {
+  if (failed) {
+    return (
+      <p className="mt-6 text-sm text-fg-muted">
+        We couldn&apos;t load your library. Refresh the page to try again.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-6 rounded-xl border border-dashed border-line p-6 text-center">
+      <LibraryIcon className="mx-auto size-5 text-fg-subtle" aria-hidden="true" />
+      <p className="mt-3 text-sm text-fg-muted">Nothing here yet</p>
+      <p className="mt-1 text-[13px] text-fg-subtle">
+        Files uploaded to this workspace appear here, grouped by project.
+      </p>
+    </div>
+  );
+}
+
+function DocState({ doc }) {
+  if (doc.status === "processing") return <span className="text-accent/80">Processing</span>;
+  if (doc.searchable) return pluralize(doc.chunks, "passage");
+  return (
+    <span className="text-danger" title="Indexed with a different AI provider. Upload it again to search it.">
+      Re-upload to search
+    </span>
   );
 }

@@ -37,13 +37,10 @@ export default async function ChatPage({ params, searchParams }) {
   }
 
   // Otherwise prefer the project in the URL, then the last one used, then the newest.
-  const names = projects.map((p) => p.name);
   const requested =
     normalizeProject(typeof query.project === "string" ? query.project : "") ||
     normalizeProject(cookieStore.get(PROJECT_COOKIE)?.value ?? "");
-  const project =
-    conversation?.project ??
-    (names.length === 0 ? requested || DEFAULT_PROJECT : names.includes(requested) ? requested : names[0]);
+  const project = conversation?.project ?? pickProject(projects.map((p) => p.name), requested);
 
   let history = [];
   let conversations = [];
@@ -74,4 +71,9 @@ export default async function ChatPage({ params, searchParams }) {
       loadError={loadError}
     />
   );
+}
+
+function pickProject(names, requested) {
+  if (names.length === 0) return requested || DEFAULT_PROJECT;
+  return names.includes(requested) ? requested : names[0];
 }

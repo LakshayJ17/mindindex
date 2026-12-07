@@ -34,23 +34,25 @@ export default function Captcha({ siteKey, resetKey }) {
     loadTurnstile()
       .then((turnstile) => {
         if (cancelled || !container.current) return;
-        widget.current = turnstile.render(container.current, {
-          sitekey: siteKey,
-          theme: "dark",
-          size: "flexible",
-          "response-field-name": "captchaToken",
-        });
+        // render returns the widget id, or undefined if it failed.
+        widget.current =
+          turnstile.render(container.current, {
+            sitekey: siteKey,
+            theme: "dark",
+            size: "flexible",
+            "response-field-name": "captchaToken",
+          }) ?? null;
       })
       .catch((err) => console.error(err));
     return () => {
       cancelled = true;
-      if (widget.current != null) window.turnstile?.remove(widget.current);
+      if (widget.current !== null) window.turnstile?.remove(widget.current);
       widget.current = null;
     };
   }, [siteKey]);
 
   useEffect(() => {
-    if (resetKey && widget.current != null) window.turnstile?.reset(widget.current);
+    if (resetKey && widget.current !== null) window.turnstile?.reset(widget.current);
   }, [resetKey]);
 
   return <div ref={container} className="min-h-[65px]" />;

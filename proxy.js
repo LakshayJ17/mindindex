@@ -38,67 +38,24 @@ export async function proxy(request) {
 
   // Verifies the JWT and refreshes an expiring session. Keep this before any
   // early return so refreshed cookies always reach the browser.
-  let userId = null;
-  try {
-    const { data } = await supabase.auth.getClaims();
-    userId = data?.claims?.sub ?? null;
-  } catch {
-    userId = null;
-  }
+  const userId = await supabase.auth.getClaims().then(
+    ({ data }) => data?.claims?.sub ?? null,
+    () => null
+  );
 
-  const { pathname, search } = request.nextUrl;
+  const { pathname } = request.nextUrl;
 
   // The admin area answers everyone else exactly like a page that doesn't
   // exist: the same 404 page, headers and markup, and no sign-in redirect.
   // "/_404" matches no route, so it renders the ordinary not-found page.
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-    let admin = false;
-    if (userId) {
-      const { data, error } = await supabase.rpc("is_platform_admin");
-      admin = !error && data === true;
-    }
-    if (!admin) return NextResponse.rewrite(new URL("/_404", request.url));
+  const adminArea = pathname === "/admin" || pathname.startsWith("/admin/");
+  if (adminArea && !(await isAdmin(supabase, userId))) {
+    return NextResponse.rewrite(new URL("/_404", request.url));
   }
+  if (!userId && isProtected(pathname)) return signInRedirect(request);
+  if (userId && pathname === "/login") return NextResponse.redirect(new URL("/chat", request.url));
 
-  if (!userId && isProtected(pathname)) {
-    const login = new URL("/login", request.url);
-    const invite = INVITE_PATH.exec(pathname)?.[1];
-    // Keep invite tokens out of the sign-in URL and the links in confirmation
-    // emails: park the token in a short-lived cookie that /join reads after sign-in.
-    login.searchParams.set("next", invite ? "/join" : `${pathname}${search}`);
-    const redirect = NextResponse.redirect(login);
-    if (invite) {
-      redirect.cookies.set(INVITE_COOKIE, invite, {
-        path: "/",
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        maxAge: 60 * 60,
-      });
-    }
-    return redirect;
-  }
-
-  if (userId && pathname === "/login") {
-    return NextResponse.redirect(new URL("/chat", request.url));
-  }
-
-  // Remember the last workspace opened, but only for navigation within the site:
-  // a link from another site mustn't decide where your next upload goes. Pages
-  // still check membership before using it.
-  const site = request.headers.get("sec-fetch-site");
-  const fromThisSite = site === "same-origin" || site === "none";
-  const workspace = userId && fromThisSite && WORKSPACE_PATH.exec(pathname)?.[1];
-  if (workspace && request.cookies.get(WORKSPACE_COOKIE)?.value !== workspace) {
-    response.cookies.set(WORKSPACE_COOKIE, workspace.toLowerCase(), {
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      maxAge: 60 * 60 * 24 * 365,
-    });
-  }
-
+  if (userId) rememberWorkspace(request, response);
   return response;
 }
 
@@ -107,3 +64,37 @@ export const config = {
     "/((?!_next/static|_next/image|favicon.ico|icon.svg|robots.txt|sitemap.xml|llms.txt|manifest.webmanifest|opengraph-image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
+
+async function isAdmin(supabase, userId) {
+  if (!userId) return false;
+  const { data, error } = await supabase.rpc("is_platform_admin");
+  return !error && data === true;
+}
+
+function privateCookie(maxAge) {
+  return { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge };
+}
+
+function signInRedirect(request) {
+  const { pathname, search } = request.nextUrl;
+  const login = new URL("/login", request.url);
+  const invite = INVITE_PATH.exec(pathname)?.[1];
+  // Keep invite tokens out of the sign-in URL and the links in confirmation
+  // emails: park the token in a short-lived cookie that /join reads after sign-in.
+  login.searchParams.set("next", invite ? "/join" : `${pathname}${search}`);
+  const redirect = NextResponse.redirect(login);
+  if (invite) redirect.cookies.set(INVITE_COOKIE, invite, privateCookie(60 * 60));
+  return redirect;
+}
+
+// Remember the last workspace opened, but only for navigation within the site:
+// a link from another site mustn't decide where your next upload goes. Pages
+// still check membership before using it.
+function rememberWorkspace(request, response) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== "same-origin" && site !== "none") return;
+  const workspace = WORKSPACE_PATH.exec(request.nextUrl.pathname)?.[1];
+  if (workspace && request.cookies.get(WORKSPACE_COOKIE)?.value !== workspace) {
+    response.cookies.set(WORKSPACE_COOKIE, workspace.toLowerCase(), privateCookie(60 * 60 * 24 * 365));
+  }
+}

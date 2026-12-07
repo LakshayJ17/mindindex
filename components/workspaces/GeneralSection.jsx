@@ -67,43 +67,7 @@ export default function GeneralSection({ workspace, members = [], myId }) {
         {confirmLeave ? (
           <form action={leaveAction} className="w-full space-y-3 rounded-xl border border-line p-4">
             <input type="hidden" name="workspaceId" value={workspace.id} />
-            {workspace.role === "owner" ? (
-              candidates.length > 0 ? (
-                <>
-                  <label htmlFor="new-owner" className="block text-sm">
-                    Before you leave, choose who takes over as owner.
-                  </label>
-                  <select id="new-owner" name="newOwner" required defaultValue={candidates[0].userId} className={cx(selectClass, "w-full sm:w-80")}>
-                    {candidates.map((m) => (
-                      <option key={m.userId} value={m.userId}>
-                        {m.email} ({ROLE_LABELS[m.role].toLowerCase()})
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-fg-subtle">
-                    They become the owner straight away. You lose access and your chat history here is
-                    deleted. Or{" "}
-                    <a href="#danger" className="text-fg-muted underline underline-offset-2 hover:text-fg">
-                      delete the workspace
-                    </a>{" "}
-                    instead.
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-fg-muted">
-                  You&apos;re the only person here, so there&apos;s no one to hand over to.{" "}
-                  <a href="#danger" className="text-fg underline underline-offset-2">
-                    Delete the workspace
-                  </a>{" "}
-                  instead, or invite someone first.
-                </p>
-              )
-            ) : (
-              <p className="text-sm text-fg-muted">
-                Leave {workspace.name}? Your chat history here is deleted. You&apos;ll still see the
-                workspace in your list and can ask an admin to let you back in.
-              </p>
-            )}
+            <LeaveMessage workspace={workspace} candidates={candidates} />
             <div className="flex flex-wrap gap-2">
               {(workspace.role !== "owner" || candidates.length > 0) && (
                 <button
@@ -137,5 +101,50 @@ export default function GeneralSection({ workspace, members = [], myId }) {
         <FormStatus state={leaveState} className="w-full" />
       </div>
     </section>
+  );
+}
+
+// What leaving means: an owner hands over first, if anyone can take over.
+function LeaveMessage({ workspace, candidates }) {
+  if (workspace.role !== "owner") {
+    return (
+      <p className="text-sm text-fg-muted">
+        Leave {workspace.name}? Your chat history here is deleted. You&apos;ll still see the
+        workspace in your list and can ask an admin to let you back in.
+      </p>
+    );
+  }
+  if (candidates.length === 0) {
+    return (
+      <p className="text-sm text-fg-muted">
+        You&apos;re the only person here, so there&apos;s no one to hand over to.{" "}
+        <a href="#danger" className="text-fg underline underline-offset-2">
+          Delete the workspace
+        </a>{" "}
+        instead, or invite someone first.
+      </p>
+    );
+  }
+  return (
+    <>
+      <label htmlFor="new-owner" className="block text-sm">
+        Before you leave, choose who takes over as owner.
+      </label>
+      <select id="new-owner" name="newOwner" required defaultValue={candidates[0].userId} className={cx(selectClass, "w-full sm:w-80")}>
+        {candidates.map((m) => (
+          <option key={m.userId} value={m.userId}>
+            {m.email} ({ROLE_LABELS[m.role].toLowerCase()})
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-fg-subtle">
+        They become the owner straight away. You lose access and your chat history here is
+        deleted. Or{" "}
+        <a href="#danger" className="text-fg-muted underline underline-offset-2 hover:text-fg">
+          delete the workspace
+        </a>{" "}
+        instead.
+      </p>
+    </>
   );
 }

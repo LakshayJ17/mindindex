@@ -199,44 +199,37 @@ export default function ChatView({
       }
 
       let finished = false;
-      await readEvents(res.body, (event) => {
-        if (event.type === "conversation") {
-          if (!startedIn) {
-            createdId = event.id;
-            setCurrent(event.id);
-          }
+      // One handler per event type the server sends (see app/api/chat/route.js).
+      const on = {
+        conversation(event) {
+          if (!startedIn) setCurrent((createdId = event.id));
           moveToTop(event.id, event.title);
-        } else if (event.type === "sources") {
-          updateMessage(assistantId, { sources: event.sources ?? [] });
-        } else if (event.type === "delta") {
+        },
+        sources: (event) => updateMessage(assistantId, { sources: event.sources ?? [] }),
+        delta(event) {
           received = true;
           updateMessage(assistantId, (m) => ({ content: m.content + event.text, status: "streaming" }));
-        } else if (event.type === "done") {
-          finished = true;
-        } else if (event.type === "error") {
+        },
+        done: () => (finished = true),
+        error(event) {
           throw new Error(event.message);
-        }
-      });
+        },
+      };
+      await readEvents(res.body, (event) => on[event.type]?.(event));
 
       if (!finished) throw new Error("The answer was cut off. Please try again.");
       updateMessage(assistantId, { status: "done" });
       setAnnouncement("Answer ready");
     } catch (err) {
-      // The server keeps a new chat only if some of the answer arrived and it
-      // wasn't an error, so drop it from the list otherwise.
-      if (controller.signal.aborted) {
-        updateMessage(assistantId, (m) => ({ status: m.content ? "stopped" : "cancelled" }));
-        setAnnouncement("Stopped");
-        if (createdId && !received) forgetConversation(createdId);
-      } else {
-        updateMessage(assistantId, {
-          status: "error",
-          error: err.message || "Something went wrong. Please try again.",
-          query,
-        });
-        setAnnouncement("The answer failed");
-        if (createdId) forgetConversation(createdId);
-      }
+      const stopped = controller.signal.aborted;
+      updateMessage(assistantId, (m) =>
+        stopped
+          ? { status: m.content ? "stopped" : "cancelled" }
+          : { status: "error", error: err.message || "Something went wrong. Please try again.", query }
+      );
+      setAnnouncement(stopped ? "Stopped" : "The answer failed");
+      // The server keeps a new chat only if some answer arrived and it wasn't an error.
+      if (createdId && !(stopped && received)) forgetConversation(createdId);
     } finally {
       abortRef.current = null;
       setBusy(false);

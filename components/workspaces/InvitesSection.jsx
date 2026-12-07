@@ -135,17 +135,6 @@ function CreateInvite({ workspaceId }) {
 
 function InviteRow({ workspaceId, invite, creator }) {
   const [state, formAction, pending] = useActionState(revokeInvite, {});
-  const status = invite.revoked ? (
-    "Revoked"
-  ) : invite.useCount >= invite.maxUses ? (
-    "Used up"
-  ) : invite.active ? (
-    <>
-      Expires <LocalTime iso={invite.expiresAt} format="relative" />
-    </>
-  ) : (
-    "Expired"
-  );
 
   return (
     <li className="py-3">
@@ -158,7 +147,7 @@ function InviteRow({ workspaceId, invite, creator }) {
             </span>
           </p>
           <p className="text-xs text-fg-subtle">
-            {status} · {invite.requiresApproval ? "needs approval" : "no approval"} · by {creator}
+            <InviteStatus invite={invite} /> · {invite.requiresApproval ? "needs approval" : "no approval"} · by {creator}
           </p>
         </div>
         {invite.active && (
@@ -219,5 +208,16 @@ export default function InvitesSection({ workspace, invites, emails }) {
         </ul>
       )}
     </section>
+  );
+}
+
+function InviteStatus({ invite }) {
+  if (invite.revoked) return "Revoked";
+  if (invite.useCount >= invite.maxUses) return "Used up";
+  if (!invite.active) return "Expired";
+  return (
+    <>
+      Expires <LocalTime iso={invite.expiresAt} format="relative" />
+    </>
   );
 }
