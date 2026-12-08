@@ -15,7 +15,6 @@ import HeroPreview from "@/components/landing/HeroPreview";
 import Logo from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import { buttonClass } from "@/components/ui";
-import { FORMAT_LABELS } from "@/lib/constants";
 import { FAQ, homeJsonLd } from "@/lib/seo";
 import { getSession } from "@/lib/supabase/server";
 
@@ -25,30 +24,30 @@ const STEPS = [
   {
     icon: Upload,
     title: "Upload",
-    body: "Drop in PDFs, Word documents, slide decks or plain text, and file them under a project.",
+    body: "Add your PDFs, Word files, slides or notes, and group them into projects, like folders.",
   },
   {
     icon: FileSearch,
-    title: "Index",
-    body: "Each file is split into passages and embedded, so search works on meaning, not just matching keywords.",
+    title: "We read them",
+    body: "MindIndex reads every file, so it can find answers by meaning, even when you use different words than the document.",
   },
   {
     icon: MessageSquareQuote,
     title: "Ask",
-    body: "Ask in plain language. Every answer cites the passages it came from, so you can check the work.",
+    body: "Type your question in everyday words. Every answer shows where it came from, so you can check it.",
   },
 ];
 
 const BEFORE = [
-  "Answers live across a dozen drives, decks and threads.",
-  "The same questions get asked and answered again every month.",
-  "Two people quote two different versions of the policy.",
+  "Answers are scattered across drives, folders, slides and emails.",
+  "People keep asking the same questions, and someone has to answer them again.",
+  "Two people quote two different versions of the same policy.",
 ];
 
 const AFTER = [
-  "Ask one question across every file in a project.",
-  "Get an answer in seconds, with the passages that back it up.",
-  "Every claim points to a source, so stale versions get caught.",
+  "Ask one question and MindIndex checks every file in the project.",
+  "Get the answer in seconds, with the exact lines it came from.",
+  "Every answer shows its source, so outdated files are easy to spot.",
 ];
 
 // A drawn QR shape for the team card. It is decoration, not a real code.
@@ -67,6 +66,9 @@ const QR_ROWS = [
   "1000100101100",
   "1111101100111",
 ];
+
+// Everyday names for the supported file types (see FORMAT_LABELS in lib/constants).
+const FILE_KINDS = ["PDF", "Word", "PowerPoint", "Text", "Markdown"];
 
 const CONVERSATIONS = [
   { title: "How many leave days carry over?", when: "Today" },
@@ -136,7 +138,7 @@ export default async function Home() {
             <div>
               <p className="eyebrow flex animate-reveal items-center gap-2">
                 <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-                Document Q&amp;A for teams
+                For anyone with too many files to read
               </p>
               <h1
                 className="mt-6 animate-reveal font-serif text-[clamp(2.9rem,7.2vw,5.4rem)] leading-[0.95] tracking-[-0.02em] text-balance"
@@ -148,8 +150,8 @@ export default async function Home() {
                 className="mt-7 max-w-[34rem] animate-reveal text-lg leading-relaxed text-fg-muted text-pretty"
                 style={{ animationDelay: "160ms" }}
               >
-                MindIndex reads your PDFs, Word files and slide decks, then answers questions in plain language.
-                Every answer shows the exact passages it came from.
+                Upload your PDFs, Word files and slides, then ask a question like you&apos;d ask a colleague.
+                MindIndex answers in seconds and shows exactly where in your files it found the answer.
               </p>
               <div
                 className="mt-9 flex animate-reveal flex-wrap items-center gap-3"
@@ -164,7 +166,7 @@ export default async function Home() {
                 className="mt-8 animate-reveal font-mono text-xs tracking-wide text-fg-subtle"
                 style={{ animationDelay: "320ms" }}
               >
-                {FORMAT_LABELS.join(" · ")}
+                {FILE_KINDS.join(" · ")}
               </p>
             </div>
 
@@ -228,10 +230,10 @@ export default async function Home() {
           <div className="mt-14 grid gap-4 md:grid-cols-6">
             <article className="flex flex-col justify-between gap-10 rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-4">
               <div>
-                <h3 className="text-lg font-medium">Grounded, not guessed</h3>
+                <h3 className="text-lg font-medium">Answers from your files, not guesses</h3>
                 <p className="mt-2 max-w-md text-[15px] leading-relaxed text-fg-muted">
-                  Answers come only from your documents. When the answer isn&apos;t there, MindIndex says so instead
-                  of making something up. Click any citation to read the exact passage it came from.
+                  MindIndex only answers from what&apos;s in your files. If the answer isn&apos;t there, it tells you
+                  instead of making something up. Click any source to read the exact text it used.
                 </p>
               </div>
               <div className="rounded-xl border border-line bg-bg p-4 text-sm leading-relaxed text-fg-muted">
@@ -246,11 +248,11 @@ export default async function Home() {
 
             <article className="flex flex-col rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
               <Users className="size-5 text-fg-muted" aria-hidden="true" />
-              <h3 className="mt-10 text-lg font-medium">A workspace for every team</h3>
+              <h3 className="mt-10 text-lg font-medium">A shared space for your team</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
-                Roles, invite links and QR codes with admin approval, or joining with a verified company email. An
-                activity log shows admins who did what. Nothing is shared between workspaces, and each person&apos;s
-                chats stay private.
+                Invite people with a link or QR code and approve who gets in, or let colleagues with a company email
+                join on their own. Admins can see who did what. Each team&apos;s files stay separate, and your chats
+                stay private.
               </p>
               <div className="mt-6 flex items-center gap-4 rounded-xl border border-line bg-bg p-3 md:mt-auto">
                 <svg
@@ -274,26 +276,26 @@ export default async function Home() {
 
             <article className="rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-2">
               <FolderClosed className="size-5 text-fg-muted" aria-hidden="true" />
-              <h3 className="mt-10 text-lg font-medium">Projects keep context clean</h3>
+              <h3 className="mt-10 text-lg font-medium">Projects keep things tidy</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
-                Group files by team, client or launch. Each chat searches one project at a time.
+                Group files by team, client, class or topic. Each chat looks only at the project you pick, so answers stay on topic.
               </p>
             </article>
 
             <article className="flex flex-col justify-between gap-10 rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-4">
               <div>
-                <h3 className="text-lg font-medium">Reads the formats you already use</h3>
+                <h3 className="text-lg font-medium">Works with the files you already have</h3>
                 <p className="mt-2 max-w-md text-[15px] leading-relaxed text-fg-muted">
-                  Citations point to the page or slide, so you can jump straight to the original.
+                  Every answer points to the page or slide it came from, so you can open the original and check.
                 </p>
               </div>
               <ul className="flex flex-wrap gap-2" aria-label="Supported formats">
-                {FORMAT_LABELS.map((format) => (
+                {FILE_KINDS.map((format) => (
                   <li
                     key={format}
                     className="rounded-lg border border-line bg-bg px-3 py-1.5 font-mono text-xs text-fg-muted"
                   >
-                    .{format.toLowerCase()}
+                    {format}
                   </li>
                 ))}
               </ul>
@@ -302,11 +304,11 @@ export default async function Home() {
             <article className="flex min-w-0 flex-col gap-8 rounded-2xl border border-line bg-bg-raised p-6 sm:p-8 md:col-span-6 md:flex-row md:items-end md:justify-between">
               <div className="max-w-md">
                 <History className="size-5 text-fg-muted" aria-hidden="true" />
-                <h3 className="mt-10 text-lg font-medium">Conversations you can come back to</h3>
+                <h3 className="mt-10 text-lg font-medium">Pick up where you left off</h3>
                 <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
-                  Every chat is saved in a sidebar, ready to reopen or delete. Ask follow-ups like &ldquo;and for
-                  part-timers?&rdquo; and it remembers the conversation. Answers appear as they&apos;re written, Stop
-                  ends one early, and Copy gives clean text without the citation markers.
+                  Every chat is saved, so you can reopen it later. Ask follow-ups like &ldquo;and for
+                  part-timers?&rdquo; and it remembers what you were talking about. Answers appear as they&apos;re
+                  written, you can stop one anytime, and Copy gives you clean text to paste anywhere.
                 </p>
               </div>
               <ul
