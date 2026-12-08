@@ -7,6 +7,7 @@ import {
   History,
   MessageSquareQuote,
   Minus,
+  Play,
   Plus,
   Upload,
   Users,
@@ -158,8 +159,9 @@ export default async function Home() {
                 style={{ animationDelay: "240ms" }}
               >
                 <GetStarted signedIn={!!user} />
-                <a href="#how-it-works" className={buttonClass({ variant: "secondary", size: "lg" })}>
-                  See how it works
+                <a href="#demo" className={buttonClass({ variant: "secondary", size: "lg" })}>
+                  <Play className="size-4" aria-hidden="true" />
+                  Watch the tour
                 </a>
               </div>
               <p
@@ -173,6 +175,28 @@ export default async function Home() {
             <HeroPreview className="animate-reveal" style={{ animationDelay: "360ms" }} />
           </div>
         </section>
+        <section id="demo" aria-labelledby="demo-heading" className="mx-auto max-w-5xl scroll-mt-20 px-4 pb-20 sm:px-6 lg:pb-28">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="demo-heading" className="eyebrow">
+              See it in action
+            </h2>
+            <p className="font-mono text-xs text-fg-subtle">1:30</p>
+          </div>
+          {/* Subtitles are part of the video itself. */}
+          <video
+            controls
+            playsInline
+            preload="none"
+            poster="/demo-poster.jpg"
+            width={1920}
+            height={1080}
+            aria-label="MindIndex product tour, 90 seconds"
+            className="mt-4 aspect-video w-full rounded-2xl border border-line bg-bg-raised"
+          >
+            <source src="/demo.mp4" type="video/mp4" />
+          </video>
+        </section>
+
         <section aria-label="Why it matters" className="border-y border-line bg-bg-raised">
           <div className="mx-auto grid max-w-6xl md:grid-cols-2">
             <div className="px-4 py-12 sm:px-6 md:py-16 md:pr-12">
